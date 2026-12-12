@@ -1,0 +1,104 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "9a3f9319-d3ed-bcba-4087-5a13ed3e9844",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "season": {
+              "value": {
+                "value": "@pipeline().parameters.season",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "race_id": {
+              "value": {
+                "value": "@pipeline().parameters.race_id",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "session_key": {
+              "value": {
+                "value": "@pipeline().parameters.session_key",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "mode": {
+              "value": {
+                "value": "@pipeline().parameters.mode",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "max_requests": {
+              "value": {
+                "value": "@pipeline().parameters.max_requests",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "max_minutes": {
+              "value": {
+                "value": "@pipeline().parameters.max_minutes",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "reason": {
+              "value": {
+                "value": "@pipeline().parameters.reason",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          },
+          "sessionTag": "ri_openf1_v1"
+        },
+        "policy": {
+          "timeout": "0.00:30:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "RI Carrera",
+        "dependsOn": []
+      }
+    ],
+    "parameters": {
+      "season": {
+        "type": "int",
+        "defaultValue": 0
+      },
+      "race_id": {
+        "type": "int",
+        "defaultValue": 0
+      },
+      "session_key": {
+        "type": "int",
+        "defaultValue": 0
+      },
+      "mode": {
+        "type": "string",
+        "defaultValue": "preflight"
+      },
+      "max_requests": {
+        "type": "int",
+        "defaultValue": 24
+      },
+      "max_minutes": {
+        "type": "int",
+        "defaultValue": 20
+      },
+      "reason": {
+        "type": "string",
+        "defaultValue": "none"
+      }
+    }
+  }
+}

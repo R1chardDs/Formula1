@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "DataPipeline",
+    "displayName": "Pipe - RI - Senales"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "1a9632ec-330d-ac82-49be-436a16c5d09d"
+  }
+}

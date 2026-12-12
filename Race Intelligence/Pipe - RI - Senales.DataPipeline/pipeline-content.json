@@ -1,0 +1,159 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "1e08f285-6846-86ff-4771-65df577e3f60",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "season": {
+              "value": {
+                "value": "@pipeline().parameters.season",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "race_id": {
+              "value": {
+                "value": "@pipeline().parameters.race_id",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "session_key": {
+              "value": {
+                "value": "@pipeline().parameters.session_key",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "mode": {
+              "value": {
+                "value": "@pipeline().parameters.mode",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "max_requests": {
+              "value": {
+                "value": "@pipeline().parameters.max_requests",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "max_minutes": {
+              "value": {
+                "value": "@pipeline().parameters.max_minutes",
+                "type": "Expression"
+              },
+              "type": "int"
+            },
+            "reason": {
+              "value": {
+                "value": "@pipeline().parameters.reason",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "drivers": {
+              "value": {
+                "value": "@pipeline().parameters.drivers",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "flows": {
+              "value": {
+                "value": "@pipeline().parameters.flows",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "start_utc": {
+              "value": {
+                "value": "@pipeline().parameters.start_utc",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "end_utc": {
+              "value": {
+                "value": "@pipeline().parameters.end_utc",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "window_minutes": {
+              "value": {
+                "value": "@pipeline().parameters.window_minutes",
+                "type": "Expression"
+              },
+              "type": "int"
+            }
+          },
+          "sessionTag": "ri_openf1_v1"
+        },
+        "policy": {
+          "timeout": "0.00:30:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "RI Senales",
+        "dependsOn": []
+      }
+    ],
+    "parameters": {
+      "season": {
+        "type": "int",
+        "defaultValue": 0
+      },
+      "race_id": {
+        "type": "int",
+        "defaultValue": 0
+      },
+      "session_key": {
+        "type": "int",
+        "defaultValue": 0
+      },
+      "mode": {
+        "type": "string",
+        "defaultValue": "preflight"
+      },
+      "max_requests": {
+        "type": "int",
+        "defaultValue": 24
+      },
+      "max_minutes": {
+        "type": "int",
+        "defaultValue": 20
+      },
+      "reason": {
+        "type": "string",
+        "defaultValue": "none"
+      },
+      "drivers": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "flows": {
+        "type": "string",
+        "defaultValue": "car_data,location"
+      },
+      "start_utc": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "end_utc": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "window_minutes": {
+        "type": "int",
+        "defaultValue": 0
+      }
+    }
+  }
+}

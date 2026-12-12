@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "Nbook - RI - Carrera"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "9a3f9319-d3ed-bcba-4087-5a13ed3e9844"
+  }
+}
