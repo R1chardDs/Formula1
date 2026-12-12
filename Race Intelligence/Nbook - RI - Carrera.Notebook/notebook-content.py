@@ -108,20 +108,27 @@ def ri_core(c,f):
         return build_core(*scope,raw,c["official"],c["pits"])
     result=compute()
     if any(q["code"]=="lap_coverage" and q["status"]=="FAIL" for q in result["checks"]):
-        # Un dorsal testigo. No se inventan tiempos ni se repite una sesión entera.
+        # Una vuelta común o un dorsal testigo. No se repite la sesión entera.
         have={(r["driver_number"],r["lap_number"]) for r in raw["laps"]}
         missing=sorted((int(o["Car_Number"]),k) for o in c["official"] for k in range(1,int(o["Laps"])+1)
                        if (int(o["Car_Number"]),k) not in have)
         if missing:
-            n=missing[0][0]
-            probe=f("laps",{"session_key":scope[2],"driver_number":n})
-            if any(r.get("session_key")!=scope[2] or r.get("driver_number")!=n for r in probe):
-                raise ValueError("Respuesta fuera del alcance del dorsal de control")
-            extra=[r for r in probe if (n,r["lap_number"]) in missing]
+            by_lap=scope[0]==2026 and len({lap for _,lap in missing})==1
+            field,value=("lap_number",missing[0][1]) if by_lap else ("driver_number",missing[0][0])
+            try:
+                probe=f("laps",{"session_key":scope[2],field:value})
+            except RuntimeError as err:
+                if str(err)!="laps HTTP_404":raise
+                result["checks"].append(dict(code="targeted_retry",status="WARN",detail=f"{field}={value} HTTP_404 recovered=0"))
+                return result
+            if any(r.get("session_key")!=scope[2] or r.get(field)!=value or
+                   r.get("meeting_key")!=raw["sessions"][0]["meeting_key"] for r in probe):
+                raise ValueError("Respuesta fuera del alcance de la comprobación")
+            extra=[r for r in probe if (r["driver_number"],r["lap_number"]) in missing]
             if extra:
                 raw["laps"].extend(extra)
                 result=compute()
-            result["checks"].append(dict(code="targeted_retry",status="WARN",detail=f"driver={n} recovered={len(extra)}"))
+            result["checks"].append(dict(code="targeted_retry",status="WARN",detail=f"{field}={value} recovered={len(extra)}"))
     return result
 
 notebookutils.notebook.exit(ri_main("core",ri_core))

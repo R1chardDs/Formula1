@@ -90,6 +90,35 @@ _RI_EVENTS = {
     (2024, 1240): ("great-britain", "GBR", "silverstone", "2024-07-07"),
     (2025, 1259): ("miami", "USA", "miami", "2025-05-04"),
 }
+# Nombre oficial, código del GP, pista normalizada, fecha local y claves de OpenF1.
+# Conservar meeting_key y race_id por separado aunque sus valores coincidan este año.
+# El GP de Bahréin se celebró en Sepang (Malasia). No usar BRN para inferir la sede.
+_RI_2026 = {
+    1279: ("australia", "AUS", "melbourne", "2026-03-08", 11234, 1279, 10),
+    1280: ("china", "CHN", "shanghai", "2026-03-15", 11245, 1280, 49),
+    1281: ("japan", "JPN", "suzuka", "2026-03-29", 11253, 1281, 46),
+    1284: ("miami", "USA", "miami", "2026-05-03", 11280, 1284, 151),
+    1285: ("canada", "CAN", "montreal", "2026-05-24", 11291, 1285, 23),
+    1286: ("monaco", "MON", "monte carlo", "2026-06-07", 11299, 1286, 22),
+    1287: ("barcelona-catalunya", "ESP", "catalunya", "2026-06-14", 11307, 1287, 15),
+    1288: ("austria", "AUT", "spielberg", "2026-06-28", 11315, 1288, 19),
+    1289: ("great-britain", "GBR", "silverstone", "2026-07-05", 11326, 1289, 2),
+    1290: ("belgium", "BEL", "spa francorchamps", "2026-07-19", 11334, 1290, 7),
+    1291: ("hungary", "HUN", "hungaroring", "2026-07-26", 11342, 1291, 4),
+    1292: ("netherlands", "NED", "zandvoort", "2026-08-23", 11353, 1292, 55),
+    1293: ("italy", "ITA", "monza", "2026-09-06", 11361, 1293, 39),
+    1294: ("spain", "ESP", "madring", "2026-09-13", 11369, 1294, 153),
+    1295: ("azerbaijan", "AZE", "baku", "2026-09-26", 11377, 1295, 144),
+    1308: ("bahrain", "BRN", "kuala lumpur", "2026-10-04", 11731, 1308, 12),
+    1296: ("singapore", "SGP", "singapore", "2026-10-11", 11388, 1296, 61),
+    1297: ("united-states", "USA", "austin", "2026-10-25", 11396, 1297, 9),
+    1298: ("mexico", "MEX", "mexico city", "2026-11-01", 11404, 1298, 65),
+    1299: ("brazil", "BRA", "interlagos", "2026-11-08", 11412, 1299, 14),
+    1300: ("las-vegas", "USA", "las vegas", "2026-11-21", 11420, 1300, 152),
+    1301: ("qatar", "QAT", "lusail", "2026-11-29", 11428, 1301, 150),
+    1302: ("abu-dhabi", "UAE", "yas marina circuit", "2026-12-06", 11436, 1302, 70),
+}
+_RI_EVENTS.update({(2026, rid): ref[:4] for rid, ref in _RI_2026.items()})
 _RI_ALIASES = {
     "alex albon": "alexander albon", "andrea kimi antonelli": "kimi antonelli",
     "guanyu zhou": "zhou guanyu",
@@ -212,8 +241,16 @@ def _med_event(season, race_id, session_key, raw, official, pit_official, silver
     reference = _RI_EVENTS.get((season, race_id))
     if reference:
         _med_require((slug, country, _med_norm(circuit), local_date) == reference, "event_crosswalk")
-    # Para el resto, la comprobación del catálogo y su pista corresponde al orquestador.
     evidence = "catalog+country+circuit+local_date" if reference else "catalog_external+session_scope"
+    if season == 2026:
+        ref = _RI_2026.get(race_id)
+        _med_require(ref and (session_key, meeting, _med_int(evt["circuit_key"])) == ref[4:],
+                     "session_meeting_circuit", f"race={race_id}")
+        evidence += "+session+meeting+circuit_key"
+        override = {1287: "Barcelona-Catalunya", 1294: "Madring", 1308: "Sepang, Malaysia"}.get(race_id)
+        if override:
+            evidence += "+venue=" + override
+            record("venue_reference", "WARN", "use_EventMap=" + override + " dbo_track_key_unreliable=1")
     silver["EventMap"].append(dict(provider="OpenF1", meeting_key=meeting, gp_slug=slug,
         circuit_key=_med_int(evt["circuit_key"]), circuit_name=circuit, country_code=country,
         local_date=local_date, evidence=evidence, review_status="matched" if reference else "external"))
@@ -309,10 +346,16 @@ def _med_stints(raw, ids, counts, silver, record):
                         "duplicate_stint")
     index, previous = {}, {}
     clipped = unknown = 0
+    empty = []
     for n, k in sorted(source):
         _med_require(n in ids, "unknown_stint_driver")
         row = source[n, k]
-        start, end = _med_int(row["lap_start"]), _med_int(row["lap_end"])
+        start, end = _med_int(row["lap_start"]), _med_int(row["lap_end"],0)
+        if start == end + 1 and raw.get("sessions") and raw["sessions"][0]["year"] == 2026:
+            # Un intervalo vacío no ocupa ninguna vuelta. Queda solo en Bronze.
+            # Se verifica igualmente que las demás tandas cubran todas las vueltas oficiales.
+            empty.append((n, k))
+            continue
         _med_require(start <= end, "stint_range", f"driver={n} stint={k}")
         if end > counts[n]:
             clipped += 1
@@ -330,13 +373,80 @@ def _med_stints(raw, ids, counts, silver, record):
         for lap in range(start, last+1):
             index[n, lap] = stint
     missing = sum(counts.values()) - len(index)
+    if empty:
+        record("empty_stints","WARN",f"excluded={len(empty)} driver_stint={_med_ranges(empty)}")
     record("stints", "FAIL" if missing else "WARN" if clipped or unknown else "PASS",
            f"missing={missing} clipped_or_excluded={clipped} unknown_compound={unknown}")
     return index
 
 
+def _med_official_pits(raw, official, ids, start, silver, record):
+    """Ante diferencias solo usar paradas de F1 probadas por reloj de vuelta y por la salida de boxes."""
+    ref = silver["Session"][0]
+    offset = ref["gmt_offset"]
+    h, m, s = map(int, offset.lstrip("+-").split(":"))
+    delta = dt.timedelta(hours=h, minutes=m, seconds=s) * (-1 if offset.startswith("-") else 1)
+    day = (_RI_EPOCH + dt.timedelta(microseconds=start) + delta).date()
+    laps = _med_unique(raw["laps"], lambda p: (_med_int(p["driver_number"]), _med_int(p["lap_number"],0)), "duplicate_lap")
+    provider = collections.defaultdict(list)
+    for p in raw["pit"]:
+        provider[_med_int(p["driver_number"]), _med_int(p["lap_number"],0)].append(p)
+    _med_require(official, "no_official_pits")
+    prior, pit_laps, joined, missing, gaps = {}, set(), 0, 0, 0
+    for (n, k), row in sorted(official.items()):
+        lap = _med_int(row["Lap"])
+        number, last_lap = prior.get(n, (0,0))
+        _med_require(n in ids and lap > last_lap, "official_pit_order", f"driver={n} stop={k}")
+        gaps += int(k != number + 1)
+        prior[n] = k,lap
+        before, after = laps.get((n,lap)), laps.get((n,lap+1))
+        _med_require(before and after and _med_bool(after.get("is_pit_out_lap")) is True,
+                     "official_pit_out", f"driver={n} lap={lap}")
+        duration = _med_float(row["Pit_Secs"], positive=True)
+        _med_require(duration and before.get("date_start") and after.get("date_start") and before.get("lap_duration"),
+                     "official_pit_clock", f"driver={n} lap={lap}")
+        lo = _med_us(before["date_start"])
+        hi = min(_med_us(after["date_start"]), lo + round(_med_float(before["lap_duration"],positive=True)*1e6))
+        clock = dt.time.fromisoformat(str(row["Time_Of_Day"]))
+        _med_require(clock.tzinfo is None, "pit_local_time")
+        stamp = dt.datetime.combine(day,clock,tzinfo=dt.timezone.utc)-delta
+        times = [(stamp+dt.timedelta(days=d)-_RI_EPOCH)//dt.timedelta(microseconds=1) for d in (-1,0,1)]
+        fits = [x for x in times if lo <= x < hi]
+        _med_require(len(fits)==1, "official_pit_clock", f"driver={n} lap={lap}")
+        us = fits[0]
+        candidates = [p for p in provider[n,lap] if p.get("lane_duration") is not None
+                      and round(_med_float(p["lane_duration"],positive=True)*1000) == round(duration*1000)]
+        p = candidates[0] if len(candidates)==1 else {}
+        joined += int(bool(p))
+        stop = _med_float(p.get("stop_duration"))
+        missing += int(stop is None)
+        timing = _med_timing(us,start)
+        timing.update(availability_basis="official_entry_1s+openf1" if p else "official_entry_1s",
+                      available_at=_med_utc(us+round(duration*1e6)))
+        silver["PitEvent"].append(dict(**ids[n],**timing,stop_number=k,lap_number=lap,
+              pit_duration_s=_med_float(p.get("pit_duration")),lane_duration_s=_med_float(p.get("lane_duration")),
+              stop_duration_s=stop,official_lap=lap,official_pit_s=duration))
+        pit_laps.add((n,lap))
+    record("pit_reconciliation","WARN",f"official={len(official)} openf1={len(raw['pit'])} matched={joined} "
+           f"official_only={len(official)-joined} excluded_provider={len(raw['pit'])-joined} numbering_gaps={gaps}")
+    record("pit_sequence","WARN" if missing else "PASS",f"verified_clock_exit={len(pit_laps)} missing_stop_duration={missing}")
+    return pit_laps
+
+
 def _med_pits(raw, pit_official, ids, start, silver, record):
     official = _med_unique(pit_official, lambda p: (_med_int(p["Car_Number"]), _med_int(p["Stops"])), "duplicate_official_pit")
+    if raw["sessions"][0]["year"] == 2026:
+        counts = collections.Counter()
+        same = bool(official) and len(official)==len(raw["pit"])
+        for p in sorted(raw["pit"],key=lambda p:_med_us(p["date"])):
+            n = _med_int(p["driver_number"])
+            counts[n] += 1
+            ref = official.get((n,counts[n]))
+            same = (same and ref and ref["Lap"]==p["lap_number"] and ref["Pit_Secs"] is not None
+                    and p.get("lane_duration") is not None
+                    and round(float(ref["Pit_Secs"])*1000)==round(float(p["lane_duration"])*1000))
+        if not same:
+            return _med_official_pits(raw,official,ids,start,silver,record)
     events = _med_unique(raw["pit"], lambda p: (_med_int(p["driver_number"]), _med_us(p["date"])), "duplicate_pit")
     sequence = collections.Counter()
     pit_laps = set()
@@ -355,6 +465,12 @@ def _med_pits(raw, pit_official, ids, start, silver, record):
             stop_duration_s=stop, official_lap=lap, official_pit_s=_med_float(ref.get("Pit_Secs"))))
     _med_require(len(events) == len(official), "pit_count", f"official={len(official)} observed={len(events)}")
     record("pit_sequence", "WARN" if missing_stop else "PASS", f"matched={len(events)} missing_stop_duration={missing_stop}")
+    if raw["sessions"][0]["year"] == 2026:
+        pairs = [(p["official_pit_s"],p["lane_duration_s"]) for p in silver["PitEvent"]]
+        unknown = sum(a is None or b is None for a,b in pairs)
+        mismatched = sum(abs(a-b)>0.001001 for a,b in pairs if a is not None and b is not None)
+        record("pit_lane_seconds", "WARN" if unknown or mismatched else "PASS",
+               f"total={len(pairs)} missing={unknown} diff_gt_1ms={mismatched}")
     return pit_laps
 
 
@@ -397,10 +513,10 @@ def _med_control_states(messages):
     """Intervalos de cautela por pista/sector, sin cerrar SC con el anuncio de final inminente."""
     states, active = [], set()
     for event in messages:
-        text = (event["message"] or "").upper()
+        text = (event["message"] or "").strip().upper()
         flag = (event["flag"] or "").upper()
         scope = (event["scope"] or "").upper()
-        if "SAFETY CAR DEPLOYED" in text:
+        if "SAFETY CAR DEPLOYED" in text or text == "VSC DEPLOYED":
             active.add("sc")
         if flag == "RED":
             active.add("red")
@@ -423,6 +539,7 @@ def _med_asof(records, us):
 
 def _med_facts(laps, stints, pit_laps, positions, ids, start, silver, gold, record):
     weather = silver["Weather"]
+    reconciled = any(r["availability_basis"].startswith("official_entry") for r in silver["PitEvent"])
     states = _med_control_states(silver["RaceControl"])
     control_times = [r[0] for r in states]
     groups = collections.defaultdict(list)
@@ -466,6 +583,7 @@ def _med_facts(laps, stints, pit_laps, positions, ids, start, silver, gold, reco
         sectors = [_med_float(row.get(f"duration_sector_{i}"), positive=True) for i in range(1, 4)]
         flags = [label for condition, label in (
             (lap == 1, "START"), (duration is None, "NO_DURATION"), (us is None, "NO_START"),
+            (reconciled and not pit_in and laps.get((n, lap+1),{}).get("is_pit_out_lap") is True, "PIT_REVIEW"),
             (None in sectors, "INCOMPLETE_SECTORS"), (pit_in, "PIT_IN"),
             (pit_out or (n, lap-1) in pit_laps, "PIT_OUT"), (pit_out is None, "UNKNOWN_PIT_OUT"),
             (caution, "CAUTION"), (caution is None, "UNKNOWN_CONTROL")
@@ -546,6 +664,14 @@ from delta.tables import DeltaTable
 import re
 
 RI_MAP={(2025,1256):10006,(2024,1240):9558,(2025,1259):10033}
+RI_MAP.update({(2026, rid): ref[4] for rid, ref in _RI_2026.items()})
+
+def ri_version(c):
+    # Las transformaciones y las huellas del piloto histórico siguen vigentes.
+    if c.get("empty_stints"):return "ri-1.2.1"
+    if c.get("pit_reconciliation"):return "ri-1.2.0"
+    return "ri-1.1.0" if c["season"] == 2026 else RI_CODE
+
 RI_SCOPE="season INT, race_id INT, session_key INT, profile STRING, run_id STRING, release_id STRING, ingested_at STRING"
 RI_QUERY="work_key STRING, dataset STRING, query_json STRING, version STRING, source_path STRING, sha256 STRING, logical_hash STRING"
 RI_DDL={
@@ -601,7 +727,7 @@ def ri_control_rows(layer,name):
 
 def ri_lease(c,status,items=(),next_attempt=None):
     expiry=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=35)).isoformat() if status=="RUNNING" else None
-    lock=dict(work_key="pilot-writer",dataset="_lease",status=status,expires_at=expiry,version=RI_CODE)
+    lock=dict(work_key="pilot-writer",dataset="_lease",status=status,expires_at=expiry,version=ri_version(c))
     batch=[lock]+[dict(row,status=status if row["status"]=="BRONZE" else "PENDING",next_attempt=next_attempt) for row in items]
     match="t.work_key = s.work_key"
     cond=("t.expires_at IS NULL OR t.expires_at < s.ingested_at OR t.run_id=s.run_id")
@@ -652,16 +778,19 @@ def ri_scope(profile):
         current=None
     return dict(season=y,race_id=i,session_key=RI_MAP[chosen],profile=profile,mode=mode,run_id=str(uuid.uuid4()),
                 release_id=None,active=current,core_id=core_id if profile!="core" else None,official=official,
-                pits=read_ref("Gold","Pit_Stops","Season,Race_Id,Car_Number,Stops,Lap,Pit_Secs"),
+                pits=read_ref("Gold","Pit_Stops","Season,Race_Id,Car_Number,Stops,Lap,Pit_Secs"+(",Time_Of_Day" if y==2026 else "")),
                 max_requests=int(max_requests),deadline=ri_start+int(max_minutes)*60)
 
 def ri_stage(c,f,model,m):
     checks=model["checks"]
     q={r["code"]:r["detail"] for r in checks if r["status"]!="PASS" or r["code"]=="lap_coverage"}
     m["quality"]=q
-    c["release_id"]=ri_hash([RI_CODE,c["profile"],c["season"],c["race_id"],c["session_key"],c["core_id"],
+    c["pit_reconciliation"]=any(r["code"].startswith(("pit_reconciliation","official_pit")) for r in checks)
+    c["empty_stints"]="empty_stints" in q
+    pit_ref=c["pits"] if c["pit_reconciliation"] else [{k:v for k,v in row.items() if k!="Time_Of_Day"} for row in c["pits"]]
+    c["release_id"]=ri_hash([ri_version(c),c["profile"],c["season"],c["race_id"],c["session_key"],c["core_id"],
         sorted((k,v.get("logical_hash")) for k,v in f.blocks.items()),
-        ri_rows_hash(c["official"]),ri_rows_hash(c["pits"])])
+        ri_rows_hash(c["official"]),ri_rows_hash(pit_ref)])
     rel=c["release_id"]
     if rel==c["active"]:return "UNCHANGED"
     valid=model["publishable"] and len(checks)>0 and not any(r["status"]=="FAIL" for r in checks)
@@ -680,7 +809,7 @@ def ri_stage(c,f,model,m):
         m["counts"][name]=len(saved)
     if not valid:return "QUARANTINED"
     f.budget()
-    pointer=dict(code_version=RI_CODE,core_id=c["core_id"],summary_json=ri_json(m["counts"]))
+    pointer=dict(code_version=ri_version(c),core_id=c["core_id"],summary_json=ri_json(m["counts"]))
     ri_write(c,"Gold","Release",[pointer],merge="t.season=s.season AND t.race_id=s.race_id AND t.profile=s.profile")
     if len(ri_read("Gold","Release",rel))!=1:raise RuntimeError("Puntero inválido")
     return "PUBLISHED"
@@ -714,7 +843,7 @@ def ri_main(profile,transform):
         run=dict(status=status,mode=mode,started_at=ri_utc,ended_at=ri_now(),elapsed_s=round(time.monotonic()-ri_start,2),
                  request_count=f.calls,cache_count=f.hits,raw_bytes=f.size,compressed_bytes=f.compressed,
                  max_minutes=int(max_minutes),max_requests=c["max_requests"],diagnostic=diag,
-                 code_version=RI_CODE,metrics_json=ri_json(m),reason=reason[:120] if mode=="correct" else None)
+                 code_version=ri_version(c),metrics_json=ri_json(m),reason=reason[:120] if mode=="correct" else None)
         ri_write(c,"Bronze","LoadRun",[run])
     return ri_json(dict(run_id=c["run_id"],release_id=c["release_id"],session_key=c["session_key"],
                         **{k:v for k,v in run.items() if k!="metrics_json"},**m))
