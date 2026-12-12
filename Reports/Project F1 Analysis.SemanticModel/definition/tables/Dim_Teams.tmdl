@@ -1,0 +1,42 @@
+table Dim_Teams
+	lineageTag: 899a7a3f-e2ff-44cf-8c62-312f05402eca
+
+	column Team
+		dataType: string
+		lineageTag: 13f93142-a42c-4363-96dc-d003d483866b
+		summarizeBy: none
+		sourceColumn: Team
+
+		annotation SummarizationSetBy = Automatic
+
+	column Main_Team_Name
+		dataType: string
+		lineageTag: 14abbdb4-474a-4192-8cc3-7738530f8c51
+		summarizeBy: none
+		sourceColumn: Main_Team_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column URL_Download
+		dataType: string
+		lineageTag: 3fbc0c40-ce28-47ea-97f8-9799b3e13836
+		dataCategory: ImageUrl
+		summarizeBy: none
+		sourceColumn: URL_Download
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Dim_Teams = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Dim_Teams"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,136 @@
+table Fact_Fast_Laps
+	lineageTag: e25af7e3-5c3c-443a-93b3-3e6f42866383
+
+	column Position
+		dataType: int64
+		formatString: 0
+		lineageTag: c5340e62-03ee-4f20-ade2-50542b596571
+		summarizeBy: sum
+		sourceColumn: Position
+
+		annotation SummarizationSetBy = Automatic
+
+	column Car_Number
+		dataType: int64
+		formatString: 0
+		lineageTag: 2cbd7200-c8dd-4a43-9a8f-db56d3602108
+		summarizeBy: sum
+		sourceColumn: Car_Number
+
+		annotation SummarizationSetBy = Automatic
+
+	column Team
+		dataType: string
+		lineageTag: 290f9de0-94c3-4f8a-b97e-79e6023ac5a2
+		summarizeBy: none
+		sourceColumn: Team
+
+		annotation SummarizationSetBy = Automatic
+
+	column Lap
+		dataType: int64
+		formatString: 0
+		lineageTag: 87bb18b0-f624-411d-81d5-d7b40fc416a3
+		summarizeBy: sum
+		sourceColumn: Lap
+
+		annotation SummarizationSetBy = Automatic
+
+	column Lap_Time
+		dataType: string
+		lineageTag: b014c27f-9dc4-497f-9a7f-22b4fb277f7a
+		summarizeBy: none
+		sourceColumn: Lap_Time
+
+		annotation SummarizationSetBy = Automatic
+
+	column Lap_Time_S
+		dataType: double
+		lineageTag: 2ef3b4a7-14f6-4ff3-8c6d-0616b3f73506
+		summarizeBy: sum
+		sourceColumn: Lap_Time_S
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Driver_Name
+		dataType: string
+		lineageTag: c0ab75eb-381e-4f55-b58c-708c4ae6505e
+		summarizeBy: none
+		sourceColumn: Driver_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver_Code
+		dataType: string
+		lineageTag: a6c2edf2-840d-42d0-9a8b-d208cb006b08
+		summarizeBy: none
+		sourceColumn: Driver_Code
+
+		annotation SummarizationSetBy = Automatic
+
+	column Source_Url
+		dataType: string
+		lineageTag: b18451d2-32b8-4c42-bd59-2e34f15c6e38
+		summarizeBy: none
+		sourceColumn: Source_Url
+
+		annotation SummarizationSetBy = Automatic
+
+	column Event_Title
+		dataType: string
+		lineageTag: 2fbed3b6-bcc4-4ec4-80a6-e2298b2b4e3c
+		summarizeBy: none
+		sourceColumn: Event_Title
+
+		annotation SummarizationSetBy = Automatic
+
+	column Scraped_Timestamp
+		dataType: string
+		lineageTag: 3116344c-425f-45b6-b914-c8acc49d32a3
+		summarizeBy: none
+		sourceColumn: Scraped_Timestamp
+
+		annotation SummarizationSetBy = Automatic
+
+	column Race_Id
+		dataType: int64
+		formatString: 0
+		lineageTag: 7b782490-07f0-4cfb-8935-c27204b9b8ef
+		summarizeBy: none
+		sourceColumn: Race_Id
+
+		annotation SummarizationSetBy = Automatic
+
+	column Gp_Slug
+		dataType: string
+		lineageTag: ea003914-25a4-45cb-af74-53c8d68e5b59
+		summarizeBy: none
+		sourceColumn: Gp_Slug
+
+		annotation SummarizationSetBy = Automatic
+
+	column Season
+		dataType: int64
+		formatString: 0
+		lineageTag: 7daddf5b-a71e-4fee-8e9b-fd80958e638e
+		summarizeBy: sum
+		sourceColumn: Season
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Fact_Fast_Laps = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Fact_Fast_Laps"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,171 @@
+table Fact_Sprint_Qualifying
+	lineageTag: e350dfcc-1ca4-4962-9f3b-e07df5536435
+
+	column Position
+		dataType: string
+		lineageTag: 50b855d6-b840-41de-91bf-edd9ff607369
+		summarizeBy: none
+		sourceColumn: Position
+
+		annotation SummarizationSetBy = Automatic
+
+	column Car_number
+		dataType: int64
+		formatString: 0
+		lineageTag: a5160f74-eccd-4d7d-81db-1ce274fb428b
+		summarizeBy: sum
+		sourceColumn: Car_number
+
+		annotation SummarizationSetBy = Automatic
+
+	column Team
+		dataType: string
+		lineageTag: ed68fa86-71bc-4624-9b07-babc235d94a5
+		summarizeBy: none
+		sourceColumn: Team
+
+		annotation SummarizationSetBy = Automatic
+
+	column Q1
+		dataType: string
+		lineageTag: fc2705fa-cc18-4cdc-8379-c5ab91f0b8a9
+		summarizeBy: none
+		sourceColumn: Q1
+
+		annotation SummarizationSetBy = Automatic
+
+	column Q2
+		dataType: string
+		lineageTag: e7e1de93-703e-43cc-97af-b92607102d7b
+		summarizeBy: none
+		sourceColumn: Q2
+
+		annotation SummarizationSetBy = Automatic
+
+	column Q3
+		dataType: string
+		lineageTag: 4e3d62c5-8039-4c24-a74d-8e675d503f1a
+		summarizeBy: none
+		sourceColumn: Q3
+
+		annotation SummarizationSetBy = Automatic
+
+	column Laps
+		dataType: int64
+		formatString: 0
+		lineageTag: 0d273641-93ae-40bc-9431-80f8184d4cf3
+		summarizeBy: sum
+		sourceColumn: Laps
+
+		annotation SummarizationSetBy = Automatic
+
+	column Q1_Segs
+		dataType: double
+		lineageTag: 2a323b17-cd4a-4274-8e59-8cfed945c23c
+		summarizeBy: sum
+		sourceColumn: Q1_Segs
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Q2_Segs
+		dataType: double
+		lineageTag: 86dc1f84-986b-42a9-a2a9-87ee2eff387d
+		summarizeBy: sum
+		sourceColumn: Q2_Segs
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Q3_Segs
+		dataType: double
+		lineageTag: ef3a0fe7-5d74-438b-b9a6-22bb90c7e406
+		summarizeBy: sum
+		sourceColumn: Q3_Segs
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Driver_Name
+		dataType: string
+		lineageTag: f384656e-9e7d-4f9c-8079-9a57472c75a5
+		summarizeBy: none
+		sourceColumn: Driver_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver_Code
+		dataType: string
+		lineageTag: 0544f6aa-02a0-4951-b26a-63036d1441bf
+		summarizeBy: none
+		sourceColumn: Driver_Code
+
+		annotation SummarizationSetBy = Automatic
+
+	column Source_Url
+		dataType: string
+		lineageTag: 5260e8fd-18a1-443f-a095-e94ddb81196f
+		summarizeBy: none
+		sourceColumn: Source_Url
+
+		annotation SummarizationSetBy = Automatic
+
+	column Event_Title
+		dataType: string
+		lineageTag: bbd3e31d-e412-46a3-b6aa-44aabb454174
+		summarizeBy: none
+		sourceColumn: Event_Title
+
+		annotation SummarizationSetBy = Automatic
+
+	column Scraped_Timestamp
+		dataType: string
+		lineageTag: 7c5b7cfa-cd0d-4eac-a73f-bb7ae9ca509c
+		summarizeBy: none
+		sourceColumn: Scraped_Timestamp
+
+		annotation SummarizationSetBy = Automatic
+
+	column Race_Id
+		dataType: int64
+		formatString: 0
+		lineageTag: cd487697-6239-4fee-865b-ba4d7d1d9185
+		summarizeBy: none
+		sourceColumn: Race_Id
+
+		annotation SummarizationSetBy = Automatic
+
+	column Gp_Slug
+		dataType: string
+		lineageTag: abd15639-d0a7-4115-9ace-60d5f0ef404d
+		summarizeBy: none
+		sourceColumn: Gp_Slug
+
+		annotation SummarizationSetBy = Automatic
+
+	column Season
+		dataType: int64
+		formatString: 0
+		lineageTag: 58038007-5b8a-408a-bc7b-0e42194cf412
+		summarizeBy: sum
+		sourceColumn: Season
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Fact_Sprint_Qualifying = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Fact_Sprint_Qualifying"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

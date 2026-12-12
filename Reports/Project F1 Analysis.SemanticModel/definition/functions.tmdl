@@ -1,0 +1,84 @@
+function UDF_FormatSecs_HHMMSS = ```
+		(
+			MeasureName : expr	
+		) => 
+		Var _Seconds = MeasureName
+		Var _Minutes = INT(DIVIDE(MeasureName, 60))
+		Var _ModSeconds = MOD(_Seconds, 60)
+		Var _Hours = INT(DIVIDE(_Minutes, 60))
+		Var _ModMinutes = MOD(_Minutes, 60)
+		
+		Return
+		
+		FORMAT( _Hours, "00" ) & ":" & FORMAT( _ModMinutes, "00") & ":" & FORMAT( _ModSeconds, "00")
+		```
+	lineageTag: af9b5062-290a-4e03-9e57-204af27de83d
+
+function UDF_FormatSecs_MMSSMS = ```
+		(
+			MeasureName : expr	
+		) => 
+		Var _Seconds = MeasureName
+		Var _IntSeconds = INT( _Seconds )
+		Var _MiliSeconds = _Seconds - _IntSeconds
+		Var _Minutes = INT(DIVIDE(MeasureName, 60))
+		Var _ModSeconds = MOD(_IntSeconds, 60)
+		
+		Return
+		
+		FORMAT( _Minutes, "0") & ":" & FORMAT( _ModSeconds, "00") & FORMAT(_MiliSeconds,".000")
+		```
+	lineageTag: ff8e5544-8d28-43e4-ae8b-9f093731bef0
+
+function UDF_FormatSecs_SSMS = ```
+		(
+			MeasureName : expr	
+		) => 
+		Var _Seconds = MeasureName
+		Var _IntSeconds = INT( _Seconds )
+		Var _MiliSeconds = _Seconds - _IntSeconds
+		Var _Minutes = INT(DIVIDE(MeasureName, 60))
+		Var _ModSeconds = MOD(_IntSeconds, 60)
+		
+		Return
+		
+		FORMAT( _ModSeconds, "0") & FORMAT(_MiliSeconds,".000") & "s"
+		```
+	lineageTag: 619d0a40-885d-43c1-9ae7-940051986549
+
+function UDF_HTML_VideoLoopBasic =
+		(
+		    Intro_Video_Url:string
+		) =>
+		
+		"
+		<div style='
+		    width:100%;
+		    height:100%;
+		    margin:0;
+		    padding:0;
+		    overflow:hidden;
+		    background:#000;
+		'>
+		    <video
+		        autoplay
+		        muted
+		        loop
+		        playsinline
+		        style='
+		            position: absolute;
+		            top: 50%;
+		            left: 50%;
+		            width: 100%;
+		            height: 100%;
+		            object-fit: cover;
+		            transform: translate3d(-50%, -50%, 0);
+		            will-change: transform;
+		        '
+		    >
+		        <source src='" & Intro_Video_Url & "' type='video/mp4'>
+		    </video>
+		</div>
+		"
+	lineageTag: b1d31d8b-38a7-4c0f-a513-9ffe59b860ec
+

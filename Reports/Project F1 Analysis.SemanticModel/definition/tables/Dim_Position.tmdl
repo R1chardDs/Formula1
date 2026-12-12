@@ -1,0 +1,45 @@
+table Dim_Position
+	lineageTag: 9c12efaf-097e-4623-9106-e4ea03d94a39
+
+	column Position
+		dataType: string
+		lineageTag: ae2e894c-32c0-4900-83bb-b52857349dfe
+		summarizeBy: none
+		sourceColumn: Position
+		sortByColumn: PositionOrder
+
+		changedProperty = SortByColumn
+
+		annotation SummarizationSetBy = Automatic
+
+	column PositionOrder
+		dataType: int64
+		formatString: 0
+		lineageTag: 0a096649-9a66-432b-8c00-3f9c46720dab
+		summarizeBy: sum
+		sourceColumn: PositionOrder
+
+		annotation SummarizationSetBy = Automatic
+
+	column Podium
+		dataType: string
+		lineageTag: 1bff10ed-7a54-4875-8f53-eaccf9e3d79b
+		summarizeBy: none
+		sourceColumn: Podium
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Dim_Position = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Dim_Position"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

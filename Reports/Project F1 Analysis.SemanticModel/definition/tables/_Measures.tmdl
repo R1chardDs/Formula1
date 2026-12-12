@@ -1,0 +1,632 @@
+table _Measures
+	lineageTag: 73a6f4a9-f80b-462b-9cbd-9d0bb8d7f207
+
+	measure Title_Season_Race_Results = ```
+			
+			
+			Var __Season = MAX( Dim_Races[Season] )
+			
+			Return
+			
+			__Season & " RACE RESULTS"
+			
+			```
+		displayFolder: UI UX Titles
+		lineageTag: f8f06755-0169-4bf5-b23d-aac259aea3e4
+
+	measure RaceResults_Total_Laps = MAX( Fact_Race_Results[Laps] )
+		formatString: 0
+		displayFolder: RaceResults
+		lineageTag: 46de2255-ad69-4fd2-aca2-0ebeccd9da05
+
+	measure RaceResults_Total_Time = UDF_FormatSecs_HHMMSS( [TotalRaceTime_S] )
+		displayFolder: RaceResults
+		lineageTag: 41160425-95b8-4844-8d8b-779784acd855
+
+	measure TotalRaceTime_S = SUM( Fact_Race_Results[Race_Time_S] )
+		displayFolder: RaceResults
+		lineageTag: be1d1415-2873-4a37-a1d6-4b60732be7eb
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Title_SeasonSelected = MAX( Dim_Races[Season] ) & " ▽"
+		displayFolder: UI UX Titles
+		lineageTag: 34a505bc-5d13-4572-9844-6f80e8d10ffb
+
+	measure Img_Country_GpTrack_Selected = ```
+			
+			 
+			Var _Gp = SELECTEDVALUE( Dim_Races[Track_Key] )
+			Var _Country = LOOKUPVALUE( Dim_Tracks[Country], Dim_Tracks[Track_Key], _Gp )
+			Var _Img = LOOKUPVALUE( Dim_Country[URL_Download], Dim_Country[Country], _Country )
+			
+			Return
+			
+			_Img
+			```
+		displayFolder: UI UX Titles
+		lineageTag: 841abb20-7960-48c3-adc4-fa27601db20e
+		dataCategory: ImageUrl
+
+	measure Title_Btn_GpSelected = SELECTEDVALUE( Dim_Races[Gp] ) & " ▽"
+		displayFolder: UI UX Titles
+		lineageTag: 223e9831-8cb1-4b51-96d2-e8065beb5992
+
+	measure Title_EventName_RaceResult = SELECTEDVALUE( Fact_Race_Results[Event_Title] )
+		displayFolder: UI UX Titles
+		lineageTag: 89a72421-469e-4c37-9df1-5498b5bbfc3b
+
+	measure Title_Gp_RangeDates = ```
+			
+			
+			Var _LastDate = LASTDATE( Dim_Races[Date] )
+			Var _StartDate = _LastDate - 2
+			
+			Return
+			
+			DAY(_StartDate) & " - " & DAY(_LastDate) & " " & FORMAT(_LastDate, "MMM") & " " & YEAR( _LastDate )
+			
+			
+			```
+		displayFolder: UI UX Titles
+		lineageTag: 805d57db-6d20-4e72-b370-10f9d2da60d7
+
+	measure Title_GpTrack_Selected = ```
+			
+			 
+			Var _Gp = SELECTEDVALUE( Dim_Races[Track_Key] )
+			Var _TrackName = LOOKUPVALUE( Dim_Tracks[Track_Name], Dim_Tracks[Track_Key], _Gp )
+			
+			Return
+			
+			_TrackName
+			```
+		displayFolder: UI UX Titles
+		lineageTag: 9d8d9778-9af1-44c9-b648-0bec043bb4e8
+
+	measure ReportName_1 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 1 )
+			
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: c96a9d8f-3f82-42c1-9123-0b11d552d66d
+
+	measure ReportName_2 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 2 )
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: 6425bf2b-0df5-4213-9652-656e1f46277a
+
+	measure ReportName_3 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 3 )
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: 6fad4a43-2eb4-4d53-ad44-08d9cc4b92e3
+
+	measure ReportName_4 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 4 )
+			
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: 0b038064-8e0a-4d6e-b6a9-9b8ba7837164
+
+	measure ReportName_5 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 5 )
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: 206779e9-62f4-4650-a7a9-09d7dd3b29c7
+
+	measure ReportName_6 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 6 )
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: a7952bd0-df14-48b3-a791-ecc95a381c8a
+
+	measure ReportName_7 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 7 )
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: 26f04fed-62df-481c-bcbe-c810ea122f47
+
+	measure ReportName_8 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 8 )
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: f5f053e3-c6c6-47d3-9c92-400c8c91099f
+
+	measure TooltipRptName_1 = [DestinationRptName_1]
+		displayFolder: MenuReportsOficials
+		lineageTag: f5137e45-45e3-44b4-8993-81cfe809fdbf
+
+	measure TooltipRptName_2 = [DestinationRptName_2]
+		displayFolder: MenuReportsOficials
+		lineageTag: 87072f4f-7298-4b19-9993-0814d7975b01
+
+	measure TooltipRptName_3 = [DestinationRptName_3]
+		displayFolder: MenuReportsOficials
+		lineageTag: dd6bb39d-533a-44d5-9c21-249794d640a1
+
+	measure TooltipRptName_4 = [DestinationRptName_4]
+		displayFolder: MenuReportsOficials
+		lineageTag: f8188aaf-3ff0-4897-a74c-aaab0dd7d94c
+
+	measure TooltipRptName_5 = [DestinationRptName_5]
+		displayFolder: MenuReportsOficials
+		lineageTag: ccd1af33-03a5-4f80-b70b-0375de211eb2
+
+	measure TooltipRptName_6 = [DestinationRptName_6]
+		displayFolder: MenuReportsOficials
+		lineageTag: 0fa6d192-8bc5-45cc-b2f9-bd650b562b66
+
+	measure TooltipRptName_7 = [DestinationRptName_7]
+		displayFolder: MenuReportsOficials
+		lineageTag: d064b597-527b-440f-a7bc-73e7e814fde4
+
+	measure TooltipRptName_8 = [DestinationRptName_8]
+		displayFolder: MenuReportsOficials
+		lineageTag: dab243e7-5b50-4484-966c-f7c0d9dfa978
+
+	measure Total_Points = [RaceResults_Total_Points] + [Sprint_Race_Results_Total_Points]
+		formatString: 0
+		displayFolder: RaceResults
+		lineageTag: f069587b-8b17-4db7-8e68-6192a3274647
+
+		annotation PBI_FormatHint = {"isDecimal":true}
+
+	measure World_Champeon =
+			
+			
+			TOPN(1, VALUES(Dim_Drivers[Driver_Name]), [Total_Points],DESC )
+		displayFolder: UI UX Titles
+		lineageTag: 3841955e-983c-4fdc-a08b-ee5cbdafb248
+
+	measure Title_Img_WorldChampeon = ```
+			
+			
+			Var _DriverName = [World_Champeon]
+			
+			Return
+			
+			LOOKUPVALUE( Dim_Drivers[URL_Download], Dim_Drivers[Driver_Name], _DriverName )
+			
+			```
+		displayFolder: UI UX Titles
+		lineageTag: 52b700d2-7870-4468-8bbd-a906a1dd2a4a
+
+	measure Title_World_Champeon =
+			
+			
+			"Winner: " & [World_Champeon]
+		displayFolder: UI UX Titles
+		lineageTag: 9037bb9d-50e3-4b08-b79b-ffdc255b47d1
+
+	measure World_Champeon_Contructors =
+			
+			
+			TOPN(1, VALUES( Dim_Teams[Team] ), [Total_Points],DESC )
+		displayFolder: UI UX Titles
+		lineageTag: 3a5fb5bb-5c72-4227-9c71-0b7e8bbf7a04
+
+	measure Title_Img_WorldChampeons_Constructors = ```
+			
+			
+			Var _Team = [World_Champeon_Contructors]
+			
+			Return
+			
+			LOOKUPVALUE( Dim_Teams[URL_Download], Dim_Teams[Team], _Team )
+			
+			```
+		displayFolder: UI UX Titles
+		lineageTag: 17864ad3-e135-46e3-a2c5-09f0d6bb3e58
+
+	measure Title_World_Champeon_Contructors =
+			
+			
+			"Contructors Winner: " & [World_Champeon_Contructors]
+		displayFolder: UI UX Titles
+		lineageTag: b0e8170a-2a91-4bc5-ac32-ea762ea7035f
+
+	measure DestinationRptName_1 = [ReportName_1]
+		displayFolder: MenuReportsOficials
+		lineageTag: 78d9a54d-2aea-4dd4-ac6d-547f6a5352af
+
+	measure DestinationRptName_2 = [ReportName_2]
+		displayFolder: MenuReportsOficials
+		lineageTag: c6f9dada-68bc-4f3a-a5bf-35f225ddde59
+
+	measure DestinationRptName_3 = [ReportName_3]
+		displayFolder: MenuReportsOficials
+		lineageTag: e7a8a7e1-25d5-47b4-829d-87cc57429ad1
+
+	measure DestinationRptName_4 = [ReportName_4]
+		displayFolder: MenuReportsOficials
+		lineageTag: 1f27e9b9-9911-4f30-910a-04ee4049155d
+
+	measure DestinationRptName_5 = [ReportName_5]
+		displayFolder: MenuReportsOficials
+		lineageTag: b7fd9a2c-a2b5-4651-9815-67263b9f96d7
+
+	measure DestinationRptName_6 = [ReportName_6]
+		displayFolder: MenuReportsOficials
+		lineageTag: 83ff5fac-3707-4f81-8064-8877b6e19642
+
+	measure DestinationRptName_7 = [ReportName_7]
+		displayFolder: MenuReportsOficials
+		lineageTag: 19572f94-9a3c-4a8e-8046-a409167a5606
+
+	measure DestinationRptName_8 = [ReportName_8]
+		displayFolder: MenuReportsOficials
+		lineageTag: 5e5031a6-4abe-4bb7-8304-07e7828d9d87
+
+	measure Title_Season_DriversStandings = ```
+			
+			
+			Var __Season = MAX( Dim_Races[Season] )
+			
+			Return
+			
+			__Season & " DRIVERS' STANDINGS"
+			
+			```
+		displayFolder: UI UX Titles
+		lineageTag: f5c93087-9445-4490-8433-4cd8b4bd1e27
+
+	measure RaceResults_Total_Points = SUM( Fact_Race_Results[Points] )
+		displayFolder: RaceResults
+		lineageTag: 99643150-4ae7-4791-a217-fce3d46a2779
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Sprint_Race_Results_Total_Points = SUM( Fact_Sprint_Race_Results[Points] )
+		displayFolder: Sprints
+		lineageTag: a0802232-8cee-4c29-bae7-75090447ad7d
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Position_Race_Results =
+			
+			
+			Var _PositionOrder = CALCULATE( MAX( Dim_Position[PositionOrder] ), FILTER( Fact_Race_Results, Fact_Race_Results[Points] >= 0 ))
+			
+			Return
+			
+			LOOKUPVALUE( Dim_Position[Position], Dim_Position[PositionOrder], _PositionOrder )
+		displayFolder: RaceResults
+		lineageTag: 47c0f5ee-f323-4dae-b5b0-1f75d2917679
+
+	measure Title_Season_DriverStandings = ```
+			
+			
+			Var __Season = MAX( Dim_Races[Season] )
+			Var __Driver = SELECTEDVALUE( Dim_Drivers[Driver_Name] )
+			
+			Return
+			
+			__Season & " " & UPPER(__Driver) & " DRIVER STANDINGS"
+			
+			```
+		displayFolder: UI UX Titles
+		lineageTag: 205d78ea-3200-4fe3-b94d-d43649bdb6e8
+
+	measure CurrentTeam = ```
+			
+			
+			Var _LastRace = MAX( Fact_Race_Results[Race_Sequence] )
+			
+			Return
+			
+			TOPN(1, CALCULATETABLE( VALUES( Fact_Race_Results[Team] ), FILTER( Dim_Races, Dim_Races[Race_Sequence] = _LastRace ) ) )
+			
+			
+			```
+		displayFolder: RaceResults
+		lineageTag: 92d8c0f2-2d19-4c4d-bcfe-40aace5e3a9d
+
+	measure Title_Season_TeamsStandings =
+			
+			
+			Var __Season = MAX( Dim_Races[Season] )
+			
+			Return
+			
+			__Season & " TEAMS' STANDINGS"
+		displayFolder: UI UX Titles
+		lineageTag: bba09cc4-261f-425e-9e7b-18544d771af6
+
+	measure Title_Season_TeamStandings = ```
+			
+			
+			Var __Season = MAX( Dim_Races[Season] )
+			Var __Team = SELECTEDVALUE( Dim_Teams[Main_Team_Name] )
+			
+			Return
+			
+			__Season & " " & UPPER(__Team) & " TEAM STANDINGS"
+			
+			```
+		displayFolder: UI UX Titles
+		lineageTag: b92d13c8-4d6c-4c8e-a633-82ab9720b1e2
+
+	measure DestinationRptName_9 = [ReportName_9]
+		displayFolder: MenuReportsOficials
+		lineageTag: e9635640-be49-46c1-95e2-4d6248060322
+
+	measure ReportName_9 = ```
+			
+			
+			CALCULATE( SELECTEDVALUE( Dim_Events[EventName] ), Dim_Events[EventOrder] = 9 )
+			
+			```
+		displayFolder: MenuReportsOficials
+		lineageTag: a1b8f673-7654-4dae-a334-9114ff3fa178
+
+	measure TooltipRptName_9 = [DestinationRptName_9]
+		displayFolder: MenuReportsOficials
+		lineageTag: e189fa1f-b44d-4b40-b477-bec353120f4e
+
+	measure Practices_TotalTime = SUM( Fact_Practices[Real_time_s] )
+		formatString: 0.000
+		displayFolder: Practices
+		lineageTag: d30722d8-232a-453d-81cc-6896c8171d82
+
+	measure Practices_TotalGap = SUM( Fact_Practices[Gap_s] )
+		displayFolder: Practices
+		lineageTag: 6f3432ec-8c6f-44e1-95fd-86f23d1124a2
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Practices_TotalTime/Gap = ```
+			
+			
+			 // IF( [Practices_TotalTime] >0, UDF_FormatSecs_MMSS( [Practices_TotalTime] ) )
+			
+			 IF( [Practices_TotalTime] >0, 
+			    IF( [Practices_TotalGap] > 0, "+" & UDF_FormatSecs_SSMS( [Practices_TotalGap] ) , 
+			        UDF_FormatSecs_MMSSMS( [Practices_TotalTime] ) ))
+			```
+		displayFolder: Practices
+		lineageTag: 57ef7716-1b85-441b-9f2b-f23e0e4b1fc2
+
+	measure Qualifying_Time_Q1 =
+			
+			
+			IF( [Qualifying_TotalTime_Q1] > 0, UDF_FormatSecs_MMSSMS( [Qualifying_TotalTime_Q1] ) )
+		displayFolder: Qualifying
+		lineageTag: a55f49e9-0370-4c8f-94b6-bf092448c0e8
+
+	measure Qualifying_TotalTime_Q1 = SUM( Fact_Qualifying[Q1_Segs] )
+		displayFolder: Qualifying
+		lineageTag: a513dcf1-595e-409e-b50b-6d25cdc4fd13
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Qualifying_TotalTime_Q2 = SUM( Fact_Qualifying[Q2_Segs] )
+		displayFolder: Qualifying
+		lineageTag: 607392ce-2d8b-4ca5-b050-08bd5ebea545
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Qualifying_TotalTime_Q3 = SUM( Fact_Qualifying[Q3_Segs] )
+		displayFolder: Qualifying
+		lineageTag: 8f4fc6f3-7bcd-425f-8535-4548e6991cde
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Qualifying_Time_Q2 =
+			
+			
+			IF( [Qualifying_TotalTime_Q2] > 0, UDF_FormatSecs_MMSSMS( [Qualifying_TotalTime_Q2] ) )
+		displayFolder: Qualifying
+		lineageTag: 0e02100b-6404-4f5b-8106-88f08f47e745
+
+	measure Qualifying_Time_Q3 =
+			
+			
+			IF( [Qualifying_TotalTime_Q3] > 0, UDF_FormatSecs_MMSSMS( [Qualifying_TotalTime_Q3] ) )
+		displayFolder: Qualifying
+		lineageTag: 281b3b6b-ae59-4fd3-ae19-bc209c019ed1
+
+	measure PitStop_TotalTime = SUM( Fact_Pit_Stops[Pit_Secs] )
+		formatString: 0
+		displayFolder: PitStops
+		lineageTag: 01e2ee7c-1c07-4e8c-b9af-872fb80796dd
+
+	measure PitStop_Time =
+			
+			
+			IF( [PitStop_TotalTime]>0,
+			UDF_FormatSecs_SSMS( [PitStop_TotalTime]  ))
+		displayFolder: PitStops
+		lineageTag: 9085ba9b-436a-420d-8873-97ac9d9ab6ed
+
+	measure Sprint_Qualifying_TotalTime_Q1 = SUM( Fact_Sprint_Qualifying[Q1_Segs] )
+		displayFolder: Qualifying
+		lineageTag: 842d7eb2-c9c6-48e3-b9ac-0eff18c6d4cf
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Sprint_Qualifying_TotalTime_Q2 = SUM( Fact_Sprint_Qualifying[Q2_Segs] )
+		displayFolder: Qualifying
+		lineageTag: 5d51b758-f9c5-420e-9201-2480ee6460e2
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Sprint_Qualifying_TotalTime_Q3 = SUM( Fact_Sprint_Qualifying[Q3_Segs] )
+		displayFolder: Qualifying
+		lineageTag: 02f0151e-b8d1-440c-b013-bf2d6bd78191
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure Sprint_Qualifying_Time_Q1 =
+			
+			
+			IF( [Sprint_Qualifying_TotalTime_Q1] > 0, UDF_FormatSecs_MMSSMS( [Sprint_Qualifying_TotalTime_Q1] ) )
+		displayFolder: Qualifying
+		lineageTag: 7280cfdd-a736-4cfa-bd76-6fc4f245b16d
+
+	measure Sprint_Qualifying_Time_Q2 =
+			
+			
+			IF( [Sprint_Qualifying_TotalTime_Q2] > 0, UDF_FormatSecs_MMSSMS( [Sprint_Qualifying_TotalTime_Q2] ) )
+		displayFolder: Qualifying
+		lineageTag: 6f8ff625-5557-4634-b8cb-ef9ac7ba297b
+
+	measure Sprint_Qualifying_Time_Q3 =
+			
+			
+			IF( [Sprint_Qualifying_TotalTime_Q3] > 0, UDF_FormatSecs_MMSSMS( [Sprint_Qualifying_TotalTime_Q3] ) )
+		displayFolder: Qualifying
+		lineageTag: 121c70ff-52b1-497b-8655-e8fc5946d974
+
+	measure HTML_Intro_Video = UDF_HTML_VideoLoopBasic( "https://blbstorage2026.blob.core.windows.net/biblobstorage/F1 Animated intro monoplaza.mp4" )
+		lineageTag: bbf8a253-c076-423e-9e20-8b7054576edd
+
+	measure HTML_Intro_Icons =
+			
+			
+			"
+			<style>
+			.social-bar {
+			  display: flex;
+			  align-items: center;
+			  gap: 14px;
+			  background: transparent;
+			  padding: 10px 20px;
+			  border-radius: 10px;
+			  font-family: Segoe UI, sans-serif;
+			}
+			
+			.social-item {
+			  display: flex;
+			  align-items: center;
+			  gap: 10px;
+			  background: #e6e6e6;
+			  border-radius: 18px;
+			  padding: 8px 12px;
+			  text-decoration: none;
+			  overflow: hidden;
+			  width: 42px;
+			  transition: all 0.35s ease;
+			  box-shadow: 0 0 0 rgba(0,0,0,0);
+			}
+			
+			.social-item img {
+			  width: 22px;
+			  height: 22px;
+			  object-fit: contain;
+			}
+			
+			.social-item span {
+			  white-space: nowrap;
+			  opacity: 0;
+			  font-size: 14px;
+			  font-weight: 500;
+			  color: #2b2b2b;
+			  transition: opacity 0.3s ease;
+			}
+			
+			.social-item:hover {
+			  width: 190px;
+			  transform: translateY(-3px);
+			  background: white;
+			  box-shadow: 0 6px 14px rgba(0,0,0,0.18);
+			}
+			
+			.social-item:hover span {
+			  opacity: 1;
+			}
+			
+			.social-item:active {
+			  transform: translateY(0px) scale(0.97);
+			}
+			</style>
+			
+			<div class='social-bar'>
+			
+			  <a class='social-item' href='https://www.linkedin.com/in/richard-ampie-218a07247/' target='_blank'>
+			      <img src='https://yt3.googleusercontent.com/i6KNxiy3gME-BulL4WnuGkTGqHuSYF8jl1WRn0rXftcJdSYK7dHKcJ3gLAaPc-KfhmLSYPwf824=s900-c-k-c0x00ffffff-no-rj' alt='LinkedIn'>
+			      <span>Richard Ampie</span>
+			  </a>
+			
+			  <a class='social-item' href='https://github.com/R1chardDs/Formula1' target='_blank'>
+			      <img src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/GitHub_Invertocat_Logo.svg/250px-GitHub_Invertocat_Logo.svg.png' alt='GitHub'>
+			      <span>GitHub</span>
+			  </a>
+			
+			  <a class='social-item' href='https://chatgpt.com/' target='_blank'>
+			      <img src='https://upload.wikimedia.org/wikipedia/commons/thumb/e/ef/ChatGPT-Logo.svg/960px-ChatGPT-Logo.svg.png' alt='ChatGPT'>
+			      <span>Powered by ChatGPT</span>
+			  </a>
+			
+			  <a class='social-item' href='https://www.formula1.com/en/results/2025/races' target='_blank'>
+			      <img src='https://crystalpng.com/wp-content/uploads/2025/06/F1-01.png' alt='F1'>
+			      <span>F1.com</span>
+			  </a>
+			
+			  <a class='social-item' href='https://app.fabric.microsoft.com/home' target='_blank'>
+			      <img src='https://justinjbird.com/images/fabric/fabric.webp' alt='Fabric'>
+			      <span>Microsoft Fabric</span>
+			  </a>
+			
+			  <a class='social-item' href='https://app.fabric.microsoft.com/home?experience=power-bi' target='_blank'>
+			      <img src='https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/New_Power_BI_Logo.svg/250px-New_Power_BI_Logo.svg.png' alt='Power BI'>
+			      <span>Power BI</span>
+			  </a>
+			
+			  <a class='social-item' href='https://bidatasolutionsni-my.sharepoint.com/:w:/g/personal/rampie_bidatasolutionsni_onmicrosoft_com/IQDSwuLqCyO0S75q8s7QGXUgAaRCvSiN0znGBEG2EsDvj0o?e=61W7EM' target='_blank'>
+			      <img src='https://upload.wikimedia.org/wikipedia/commons/thumb/1/19/Microsoft_Office_Word_%282019%E2%80%932025%29.svg/960px-Microsoft_Office_Word_%282019%E2%80%932025%29.svg.png' alt='Power BI'>
+			      <span>Documentation</span>
+			  </a>
+			
+			</div>
+			
+			"
+		lineageTag: 656e2004-1ffb-4d4a-9486-a321ca81d888
+
+	column __
+		dataType: string
+		lineageTag: ee5a04e9-8e0e-44c5-8542-243477edf43c
+		summarizeBy: none
+		sourceColumn: __
+
+		annotation SummarizationSetBy = Automatic
+
+	partition _Measures = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i44FAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Column1 = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Column1", type text}}),
+				    #"Renamed Columns" = Table.RenameColumns(#"Changed Type",{{"Column1", "__"}})
+				in
+				    #"Renamed Columns"
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
+

@@ -1,0 +1,160 @@
+table Fact_Pit_Stops
+	lineageTag: 42658c4e-4e0b-4b5f-8f4d-5b20a215a175
+
+	column Stops
+		dataType: int64
+		formatString: 0
+		lineageTag: 29896694-68be-4271-93f7-625f0ff54a81
+		summarizeBy: sum
+		sourceColumn: Stops
+
+		annotation SummarizationSetBy = Automatic
+
+	column Car_Number
+		dataType: int64
+		formatString: 0
+		lineageTag: 0a331c55-cb3d-4d61-b86c-d72629d01786
+		summarizeBy: sum
+		sourceColumn: Car_Number
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver_Name
+		dataType: string
+		lineageTag: 2da875e2-279f-4b99-a825-e16ac306d71b
+		summarizeBy: none
+		sourceColumn: Driver_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver_Code
+		dataType: string
+		lineageTag: 9e0184ac-723a-452b-bae1-ffab1ab92659
+		summarizeBy: none
+		sourceColumn: Driver_Code
+
+		annotation SummarizationSetBy = Automatic
+
+	column Team
+		dataType: string
+		lineageTag: 6fe47fc6-6c40-45a2-b353-9042961bf28c
+		summarizeBy: none
+		sourceColumn: Team
+
+		annotation SummarizationSetBy = Automatic
+
+	column Lap
+		dataType: int64
+		formatString: 0
+		lineageTag: 655ef047-1cc6-4a48-82e7-5805fd47ef23
+		summarizeBy: sum
+		sourceColumn: Lap
+
+		annotation SummarizationSetBy = Automatic
+
+	column Time_Of_Day
+		dataType: string
+		lineageTag: c19be898-7f6d-4d81-8deb-2ab352a51fab
+		summarizeBy: none
+		sourceColumn: Time_Of_Day
+
+		annotation SummarizationSetBy = Automatic
+
+	column Pit_Time
+		dataType: string
+		lineageTag: 065c649e-c9c6-4304-9174-ad176e5743bf
+		summarizeBy: none
+		sourceColumn: Pit_Time
+
+		annotation SummarizationSetBy = Automatic
+
+	column Pit_Secs
+		dataType: double
+		formatString: 0.000
+		lineageTag: b060a51f-1e96-47ed-907e-16578971b381
+		summarizeBy: sum
+		sourceColumn: Pit_Secs
+
+		annotation SummarizationSetBy = Automatic
+
+	column Total_Time
+		dataType: string
+		lineageTag: c16d4e1f-8e99-424a-a1e1-52fa3e94264f
+		summarizeBy: none
+		sourceColumn: Total_Time
+
+		annotation SummarizationSetBy = Automatic
+
+	column Total_Secs
+		dataType: double
+		formatString: 0.000
+		lineageTag: 861e497c-58a2-4c5b-9c74-f3377a7aca74
+		summarizeBy: sum
+		sourceColumn: Total_Secs
+
+		annotation SummarizationSetBy = Automatic
+
+	column Source_Url
+		dataType: string
+		lineageTag: 396fc537-7a39-44b8-85e4-8dfe94422e78
+		summarizeBy: none
+		sourceColumn: Source_Url
+
+		annotation SummarizationSetBy = Automatic
+
+	column Event_Title
+		dataType: string
+		lineageTag: d0c8c450-a802-4816-804b-0ffe1d4fc5e4
+		summarizeBy: none
+		sourceColumn: Event_Title
+
+		annotation SummarizationSetBy = Automatic
+
+	column Scraped_Timestamp
+		dataType: string
+		lineageTag: f30db79c-5575-4b6c-82e2-e3c5ed957a08
+		summarizeBy: none
+		sourceColumn: Scraped_Timestamp
+
+		annotation SummarizationSetBy = Automatic
+
+	column Race_Id
+		dataType: int64
+		formatString: 0
+		lineageTag: 4a6ecb95-4e79-4fde-bb06-0e31499f0c46
+		summarizeBy: none
+		sourceColumn: Race_Id
+
+		annotation SummarizationSetBy = Automatic
+
+	column Gp_Slug
+		dataType: string
+		lineageTag: d38c2c3d-dd8b-435e-9b8e-38c4dd980e1d
+		summarizeBy: none
+		sourceColumn: Gp_Slug
+
+		annotation SummarizationSetBy = Automatic
+
+	column Season
+		dataType: int64
+		formatString: 0
+		lineageTag: 60d27dd9-0234-41dd-9050-b53f21b55940
+		summarizeBy: sum
+		sourceColumn: Season
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Fact_Pit_Stops = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Fact_Pit_Stops"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

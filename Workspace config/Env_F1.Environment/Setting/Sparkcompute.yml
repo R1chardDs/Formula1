@@ -1,12 +1,12 @@
 enable_native_execution_engine: true
-driver_cores: 8
-driver_memory: 56g
-executor_cores: 8
-executor_memory: 56g
+driver_cores: 4
+driver_memory: 28g
+executor_cores: 4
+executor_memory: 28g
 dynamic_executor_allocation:
   enabled: true
   min_executors: 1
-  max_executors: 9
+  max_executors: 2
 spark_conf:
   spark.sql.caseSensitive: True
-runtime_version: 1.3
+runtime_version: 2.0

@@ -1,0 +1,144 @@
+relationship c0c8d30a-0b5d-890b-2031-f0a897ca03bd
+	fromColumn: Fact_Race_Results.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_bb38a84c-149a-4ae6-ae75-1dc031453099
+	fromColumn: Fact_Qualifying.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_0f29a59b-7ae7-459f-b7a1-6d6aca673603
+	fromColumn: Dim_Tracks.Country
+	toColumn: Dim_Country.Country
+
+relationship AutoDetected_d0a213a5-9efd-4371-bed4-a6d53c8b68be
+	fromColumn: Dim_Races.Track_Key
+	toColumn: Dim_Tracks.Track_Key
+
+relationship AutoDetected_c7abbba8-0be3-420b-ad43-960fe2e7cb38
+	fromColumn: Fact_Race_Results.Position
+	toColumn: Dim_Position.Position
+
+relationship AutoDetected_51ab1d1c-6716-49da-bea6-37d92efdaa80
+	fromColumn: Fact_Qualifying.Position
+	toColumn: Dim_Position.Position
+
+relationship AutoDetected_8b61cc65-9be5-4c6d-a859-c192c61e0133
+	fromColumn: Fact_Race_Results.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship AutoDetected_7a0c02bc-5d10-4bbc-a2fc-3169e904f5ba
+	fromColumn: Fact_Qualifying.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship f8cf0f9d-ca70-29c4-fca3-8ae2b1e38c68
+	fromColumn: Dim_Races.Date
+	toColumn: Dim_Date.Date
+
+relationship AutoDetected_66502781-dec5-4546-82b7-105b2161a773
+	fromColumn: Fact_Race_Results.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_812681c9-1047-4b82-804f-ba8d7a92c43f
+	fromColumn: Fact_Qualifying.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_636c4af6-0f9f-47a6-864c-0967c9a3b7aa
+	fromColumn: Fact_Sprint_Race_Results.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_72b30601-ad29-4843-b819-6156e0f82b47
+	fromColumn: Fact_Sprint_Race_Results.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_86c50877-1c67-4570-998a-75293c7f6450
+	fromColumn: Fact_Sprint_Race_Results.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship AutoDetected_d6dcb27c-8d2a-4739-b0cb-cfa78d8bfca7
+	fromColumn: Dim_Events.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_ab688a99-6509-4d41-b81f-21127ae7b6de
+	fromColumn: Fact_Practices.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_ebce7166-ce67-45d7-949e-91b575102bc9
+	fromColumn: Fact_Starting_Grid.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_deb404db-4781-4445-b756-cc42e4b37fc8
+	fromColumn: Fact_Pit_Stops.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_1da1e3af-7562-400f-94dd-902e986e709f
+	fromColumn: Fact_Fast_Laps.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_df839534-5e0f-4bd7-a7f3-7bb04e99e8a8
+	fromColumn: Fact_Sprint_Starting_Grid.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_c1998e83-5a9a-4a6a-9f02-e95e8921c872
+	fromColumn: Fact_Sprint_Qualifying.Race_Id
+	toColumn: Dim_Races.Race_Id
+
+relationship AutoDetected_72b87b3b-3266-4525-b00c-4d944cb31eff
+	fromColumn: Fact_Sprint_Qualifying.Position
+	toColumn: Dim_Position.Position
+
+relationship AutoDetected_148f9082-17ec-44df-aabd-0e3035038a90
+	fromColumn: Fact_Practices.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_c3bfc641-cfc6-4e25-8f2d-2063345b7d6a
+	fromColumn: Fact_Starting_Grid.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_7eddc81c-85a6-403b-abe8-4023505517b2
+	fromColumn: Fact_Pit_Stops.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_fe20123e-397c-4414-ac54-6ccdd2428eff
+	fromColumn: Fact_Fast_Laps.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_048b86f5-01d4-4a6b-9796-298448a9d35d
+	fromColumn: Fact_Sprint_Starting_Grid.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_b52fd79a-6e10-4d77-ade4-82c4bcded606
+	fromColumn: Fact_Sprint_Qualifying.Team
+	toColumn: Dim_Teams.Team
+
+relationship AutoDetected_d52b484d-691f-4d8b-b10a-00fb4b74c346
+	fromColumn: Fact_Practices.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship AutoDetected_d9cef782-a9de-4cda-9c42-5a1434a43fd5
+	fromColumn: Fact_Starting_Grid.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship AutoDetected_21305cc8-24ea-4345-939a-0077ff2f5a2f
+	fromColumn: Fact_Pit_Stops.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship AutoDetected_57ec28a9-63d8-4305-9bd8-b64938476452
+	fromColumn: Fact_Fast_Laps.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship AutoDetected_00e5cd7f-b799-4419-94a8-33ed22cce340
+	fromColumn: Fact_Sprint_Starting_Grid.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship AutoDetected_6cef08ce-8e56-4abe-be83-3e555a0ad429
+	fromColumn: Fact_Sprint_Qualifying.Driver_Name
+	toColumn: Dim_Drivers.Driver_Name
+
+relationship 97b7c811-ca1c-5b63-d3bf-b51c8511cad4
+	fromColumn: Fact_Practices.Position
+	toColumn: Dim_Position.Position
+
+relationship cc365374-2851-48ff-669b-5ce26e736d57
+	fromColumn: Fact_Sprint_Race_Results.Position
+	toColumn: Dim_Position.Position
+

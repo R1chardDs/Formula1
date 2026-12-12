@@ -1,0 +1,199 @@
+table Fact_Practices
+	lineageTag: f41ef226-96e1-4e54-9564-707c8213743e
+
+	column Position
+		dataType: int64
+		formatString: 0
+		lineageTag: a028090f-f3c0-423c-a2ad-18b2cab72989
+		summarizeBy: none
+		sourceColumn: Position
+
+		annotation SummarizationSetBy = Automatic
+
+	column Car_number
+		dataType: int64
+		formatString: 0
+		lineageTag: f80ad6b9-a401-4d31-83c2-b42671f2ed22
+		summarizeBy: sum
+		sourceColumn: Car_number
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver
+		dataType: string
+		lineageTag: f7867110-b301-4cf0-a32d-1a6614226bea
+		summarizeBy: none
+		sourceColumn: Driver
+
+		annotation SummarizationSetBy = Automatic
+
+	column Team
+		dataType: string
+		lineageTag: 0178e782-b245-4915-bf6c-dedbba0d05a7
+		summarizeBy: none
+		sourceColumn: Team
+
+		annotation SummarizationSetBy = Automatic
+
+	column Time
+		dataType: string
+		lineageTag: 85edec41-c4be-4adf-82fd-38d7ee9f61b1
+		summarizeBy: none
+		sourceColumn: Time
+
+		annotation SummarizationSetBy = Automatic
+
+	column Time_s
+		dataType: double
+		lineageTag: c99a5fd2-5a91-4255-8df0-3e702d5ca1f7
+		summarizeBy: sum
+		sourceColumn: Time_s
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Gap
+		dataType: string
+		lineageTag: d01bc1cb-88a7-412a-b30d-e8e6f4f06516
+		summarizeBy: none
+		sourceColumn: Gap
+
+		annotation SummarizationSetBy = Automatic
+
+	column Gap_s
+		dataType: double
+		lineageTag: 5ece160d-a568-4659-b64e-7ddebc537ced
+		summarizeBy: sum
+		sourceColumn: Gap_s
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Base_time_s
+		dataType: double
+		lineageTag: 80cda03b-27ea-4f23-a764-4862b8e07a10
+		summarizeBy: sum
+		sourceColumn: Base_time_s
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Real_time_s
+		dataType: double
+		lineageTag: 51e38a32-2482-4904-9e7d-76e3eef08123
+		summarizeBy: sum
+		sourceColumn: Real_time_s
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Laps
+		dataType: int64
+		formatString: 0
+		lineageTag: 109e18aa-e973-4a97-a685-d631665e64d6
+		summarizeBy: sum
+		sourceColumn: Laps
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver_Name
+		dataType: string
+		lineageTag: 85983d2a-0fdc-4188-8af4-18cd0d773f55
+		summarizeBy: none
+		sourceColumn: Driver_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver_Code
+		dataType: string
+		lineageTag: b2cb73f1-390f-435c-a46d-b92fe4216270
+		summarizeBy: none
+		sourceColumn: Driver_Code
+
+		annotation SummarizationSetBy = Automatic
+
+	column Source_Url
+		dataType: string
+		lineageTag: 18d5ed62-bcb0-40f8-ac4d-fca4983b58d3
+		summarizeBy: none
+		sourceColumn: Source_Url
+
+		annotation SummarizationSetBy = Automatic
+
+	column Event_Title
+		dataType: string
+		lineageTag: 7e0f8eec-e5b6-4de7-a461-3d98cc2f39bf
+		summarizeBy: none
+		sourceColumn: Event_Title
+
+		annotation SummarizationSetBy = Automatic
+
+	column Scraped_Timestamp
+		dataType: string
+		lineageTag: e91758b3-1b54-4fe6-a63f-4b2f70df523c
+		summarizeBy: none
+		sourceColumn: Scraped_Timestamp
+
+		annotation SummarizationSetBy = Automatic
+
+	column Race_Id
+		dataType: int64
+		formatString: 0
+		lineageTag: 78c484ca-bdb5-420c-aab1-1ce27210c6b6
+		summarizeBy: none
+		sourceColumn: Race_Id
+
+		annotation SummarizationSetBy = Automatic
+
+	column Gp_Slug
+		dataType: string
+		lineageTag: a85a6ff4-e41c-4a89-a999-250805db8915
+		summarizeBy: none
+		sourceColumn: Gp_Slug
+
+		annotation SummarizationSetBy = Automatic
+
+	column Season
+		dataType: int64
+		formatString: 0
+		lineageTag: 6e2d3055-ee13-4166-b9df-fec37ccb7f91
+		summarizeBy: sum
+		sourceColumn: Season
+
+		annotation SummarizationSetBy = Automatic
+
+	column Practice_No
+		dataType: int64
+		formatString: 0
+		lineageTag: 4eb7d731-ee74-40a5-91d5-1b897c45517f
+		summarizeBy: sum
+		sourceColumn: Practice_No
+
+		annotation SummarizationSetBy = Automatic
+
+	column Practice
+		dataType: string
+		lineageTag: e243f052-da40-4bcd-94c4-5b9faf433be9
+		summarizeBy: none
+		sourceColumn: Practice
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Fact_Practices = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Fact_Practices"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

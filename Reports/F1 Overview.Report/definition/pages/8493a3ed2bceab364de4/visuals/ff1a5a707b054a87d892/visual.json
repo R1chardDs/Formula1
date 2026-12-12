@@ -1,0 +1,17 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.4.0/schema.json",
+  "name": "ff1a5a707b054a87d892",
+  "position": {
+    "x": 0,
+    "y": 0,
+    "z": 9000,
+    "height": 720,
+    "width": 1280,
+    "tabOrder": 5000
+  },
+  "visualGroup": {
+    "displayName": "GpFilters",
+    "groupMode": "ScaleMode"
+  },
+  "isHidden": true
+}

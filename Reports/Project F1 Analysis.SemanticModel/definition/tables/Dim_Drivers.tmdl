@@ -1,0 +1,79 @@
+table Dim_Drivers
+	lineageTag: 087e3d27-82d5-44e4-a905-81dc3bd59518
+
+	column Driver_Name
+		dataType: string
+		lineageTag: 5622b6f0-dadc-4f97-b8e9-c74ba99e5119
+		summarizeBy: none
+		sourceColumn: Driver_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Nationality
+		dataType: string
+		lineageTag: 99620e09-ef56-4b19-82c8-7ee708b1cd66
+		summarizeBy: none
+		sourceColumn: Nationality
+
+		annotation SummarizationSetBy = Automatic
+
+	column LastSeason
+		dataType: int64
+		formatString: 0
+		lineageTag: 9d5e3592-e080-4288-b6e5-4e29ae702658
+		summarizeBy: sum
+		sourceColumn: LastSeason
+
+		annotation SummarizationSetBy = Automatic
+
+	column FirstSeason
+		dataType: int64
+		formatString: 0
+		lineageTag: 18f6233a-ef70-465d-a83e-c7e497a92b60
+		summarizeBy: sum
+		sourceColumn: FirstSeason
+
+		annotation SummarizationSetBy = Automatic
+
+	column DOB
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: a64a7e87-3d68-47c1-a378-98b25d503215
+		summarizeBy: none
+		sourceColumn: DOB
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Img_Url
+		dataType: string
+		lineageTag: 89c38b53-b821-4170-9315-11c2b1ab8cc8
+		summarizeBy: none
+		sourceColumn: Img_Url
+
+		annotation SummarizationSetBy = Automatic
+
+	column URL_Download
+		dataType: string
+		lineageTag: a5dfe700-7457-4b60-a6ba-4134a495dfd4
+		dataCategory: ImageUrl
+		summarizeBy: none
+		sourceColumn: URL_Download
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Dim_Drivers = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Dim_Drivers"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

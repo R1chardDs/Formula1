@@ -1,0 +1,50 @@
+table Dim_Tracks
+	lineageTag: 25a3b21f-7ce2-469b-bea8-e90e74a5db16
+
+	column Track_Key
+		dataType: string
+		lineageTag: 59cfd033-fc5d-41d2-98f5-1d5d5b114756
+		summarizeBy: none
+		sourceColumn: Track_Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column Track_Name
+		dataType: string
+		lineageTag: de9d77ae-0a60-46b3-8b59-7589f9fdbcc3
+		summarizeBy: none
+		sourceColumn: Track_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Country
+		dataType: string
+		lineageTag: e62953fa-0894-4493-b46e-0889cd3c0896
+		summarizeBy: none
+		sourceColumn: Country
+
+		annotation SummarizationSetBy = Automatic
+
+	column Year_Built
+		dataType: int64
+		formatString: 0
+		lineageTag: 4f2a284f-1322-4755-96f7-b2e92332bb5b
+		summarizeBy: sum
+		sourceColumn: Year_Built
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Dim_Tracks = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Dim_Tracks"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

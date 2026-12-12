@@ -1,0 +1,172 @@
+table Fact_Sprint_Race_Results
+	lineageTag: 4aba7047-0e0b-45cc-870c-a4b45554bab5
+
+	column Position
+		dataType: string
+		lineageTag: 1f1aee08-1872-4378-949f-95d990f86413
+		summarizeBy: none
+		sourceColumn: Position
+
+		annotation SummarizationSetBy = Automatic
+
+	column Car_Number
+		dataType: int64
+		formatString: 0
+		lineageTag: 3f7e6d19-9993-4d67-973e-1b16feba3508
+		summarizeBy: sum
+		sourceColumn: Car_Number
+
+		annotation SummarizationSetBy = Automatic
+
+	column Team
+		dataType: string
+		lineageTag: b0499b4b-f9d3-4713-bd32-22186fba6d5b
+		summarizeBy: none
+		sourceColumn: Team
+
+		annotation SummarizationSetBy = Automatic
+
+	column Laps
+		dataType: int64
+		formatString: 0
+		lineageTag: 395c4605-4c9f-4412-b09f-37336c03549a
+		summarizeBy: sum
+		sourceColumn: Laps
+
+		annotation SummarizationSetBy = Automatic
+
+	column Time_Or_Retired
+		dataType: string
+		lineageTag: 9674c5df-8b2b-4757-bc7f-450cdcf9fd67
+		summarizeBy: none
+		sourceColumn: Time_Or_Retired
+
+		annotation SummarizationSetBy = Automatic
+
+	column Points
+		dataType: double
+		formatString: 0
+		lineageTag: fc18103f-e1ac-4720-93fc-8aea29c4c2ee
+		summarizeBy: sum
+		sourceColumn: Points
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isDecimal":true}
+
+	column Driver_Name
+		dataType: string
+		lineageTag: 6cd6ac2b-40e4-4da6-9f94-7fb025d36600
+		summarizeBy: none
+		sourceColumn: Driver_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Driver_Code
+		dataType: string
+		lineageTag: e1b1ede2-a089-461c-8c2e-055c09e2add0
+		summarizeBy: none
+		sourceColumn: Driver_Code
+
+		annotation SummarizationSetBy = Automatic
+
+	column Status
+		dataType: string
+		lineageTag: 4a3f9b20-c149-40ae-8390-551bb0cb8058
+		summarizeBy: none
+		sourceColumn: Status
+
+		annotation SummarizationSetBy = Automatic
+
+	column Race_Time_S
+		dataType: double
+		lineageTag: f563080f-45cf-4e0e-99a0-2e4c42e0643e
+		summarizeBy: sum
+		sourceColumn: Race_Time_S
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Gap_To_Winner_S
+		dataType: double
+		lineageTag: 17855e86-f5a0-4243-b106-0872bda9d082
+		summarizeBy: sum
+		sourceColumn: Gap_To_Winner_S
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Source_Url
+		dataType: string
+		lineageTag: 945e6fef-b46b-480b-9aa0-61b659329323
+		summarizeBy: none
+		sourceColumn: Source_Url
+
+		annotation SummarizationSetBy = Automatic
+
+	column Event_Title
+		dataType: string
+		lineageTag: d5f225fb-170a-4749-921e-09be58d6f828
+		summarizeBy: none
+		sourceColumn: Event_Title
+
+		annotation SummarizationSetBy = Automatic
+
+	column Scraped_Timestamp
+		dataType: string
+		lineageTag: 60bad9bd-880b-4870-9689-783ac8491ae6
+		summarizeBy: none
+		sourceColumn: Scraped_Timestamp
+
+		annotation SummarizationSetBy = Automatic
+
+	column Race_Id
+		dataType: int64
+		formatString: 0
+		lineageTag: c526dfa3-f74e-488c-94cd-7ac9c28d3c23
+		summarizeBy: none
+		sourceColumn: Race_Id
+
+		annotation SummarizationSetBy = Automatic
+
+	column Season
+		dataType: int64
+		formatString: 0
+		lineageTag: 93cb82f4-10e1-4057-b4fe-50bfe147376e
+		summarizeBy: sum
+		sourceColumn: Season
+
+		annotation SummarizationSetBy = Automatic
+
+	column Gp_Slug
+		dataType: string
+		lineageTag: e16e477a-533b-40ba-b20c-e6e400592280
+		summarizeBy: none
+		sourceColumn: Gp_Slug
+
+		annotation SummarizationSetBy = Automatic
+
+	column Fix_Points
+		dataType: string
+		lineageTag: 3d61029e-cd99-4c3d-81c9-1ee563017c9c
+		summarizeBy: none
+		sourceColumn: Fix_Points
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Fact_Sprint_Race_Results = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Fact_Sprint_Races_Result"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

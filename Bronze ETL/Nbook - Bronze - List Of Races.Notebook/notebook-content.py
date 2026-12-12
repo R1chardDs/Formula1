@@ -11,7 +11,7 @@
 
 # PARAMETERS CELL ********************
 
-Prm_Season_Year = 2025
+Prm_Season_Year = 2026
 
 # METADATA ********************
 
@@ -217,6 +217,8 @@ spark_races = (
     )
     .drop("race_id_str")
 )
+
+spark_races = spark_races.dropDuplicates(["race_id"])
 
 #display(spark_races)
 spark_races.write.format("delta").mode("overwrite").option("overwriteSchema","true").save(tgt_path)

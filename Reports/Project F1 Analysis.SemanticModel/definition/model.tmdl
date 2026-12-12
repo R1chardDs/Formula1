@@ -1,0 +1,35 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["_Measures","Dim_Events","Dim_Country","Dim_Drivers","Dim_Races","Dim_Tracks","Dim_Date","Dim_Teams","Dim_Position","Fact_Practices","Fact_Qualifying","Fact_Starting_Grid","Fact_Pit_Stops","Fact_Fast_Laps","Fact_Race_Results","Fact_Sprint_Starting_Grid","Fact_Sprint_Race_Results","Fact_Sprint_Qualifying"]
+
+annotation PBI_ProTooling = ["DevMode","DaxQueryView_Desktop","WebModelingEdit"]
+
+ref table Dim_Country
+ref table Dim_Races
+ref table _Measures
+ref table Fact_Race_Results
+ref table Fact_Qualifying
+ref table Dim_Tracks
+ref table Dim_Date
+ref table Dim_Position
+ref table Dim_Drivers
+ref table Dim_Teams
+ref table Fact_Sprint_Race_Results
+ref table Dim_Events
+ref table Fact_Practices
+ref table Fact_Starting_Grid
+ref table Fact_Pit_Stops
+ref table Fact_Fast_Laps
+ref table Fact_Sprint_Starting_Grid
+ref table Fact_Sprint_Qualifying
+
+ref cultureInfo en-US
+

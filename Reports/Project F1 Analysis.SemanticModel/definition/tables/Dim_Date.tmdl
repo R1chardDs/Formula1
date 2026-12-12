@@ -1,0 +1,167 @@
+table Dim_Date
+	lineageTag: 91e42673-5141-4546-bfed-b365e660a73f
+
+	column Date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 738f5c14-883a-4a0c-b072-84abf43ea6bc
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Id_Month
+		dataType: int64
+		formatString: 0
+		lineageTag: f39bb0be-f63a-4636-99b9-d9a85e518c69
+		summarizeBy: none
+		sourceColumn: Id_Month
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: string
+		lineageTag: 7bdb17ce-1c21-455c-9eeb-dd7bd582e1c6
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+	column Mth
+		dataType: string
+		lineageTag: 54d8a13a-3305-4376-80b4-9908b6912e05
+		summarizeBy: none
+		sourceColumn: Mth
+
+		annotation SummarizationSetBy = Automatic
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: d7fc5929-61e9-4862-b851-546158cf6a10
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column Id_Quarter
+		dataType: int64
+		formatString: 0
+		lineageTag: 70d3aebd-ad08-4214-b2de-5c5bb8db27b0
+		summarizeBy: none
+		sourceColumn: Id_Quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column Id_Day
+		dataType: int64
+		formatString: 0
+		lineageTag: 038ca021-73a8-4157-aaff-a7a3c3884705
+		summarizeBy: none
+		sourceColumn: Id_Day
+
+		annotation SummarizationSetBy = Automatic
+
+	column Day_Name
+		dataType: string
+		lineageTag: ca219d37-7e65-44e6-a1c3-cb5118933d37
+		summarizeBy: none
+		sourceColumn: Day_Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column Day_Name_Short
+		dataType: string
+		lineageTag: 2eb89aea-ccb7-45de-a716-85492bb0d61b
+		summarizeBy: none
+		sourceColumn: Day_Name_Short
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthWeek
+		dataType: int64
+		formatString: 0
+		lineageTag: af73b486-05a3-4c9b-8748-b8b1a04e47f6
+		summarizeBy: none
+		sourceColumn: MonthWeek
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearWeek
+		dataType: int64
+		formatString: 0
+		lineageTag: f2e34b63-8ed7-40d3-ac7d-f0b10c1c070d
+		summarizeBy: none
+		sourceColumn: YearWeek
+
+		annotation SummarizationSetBy = Automatic
+
+	column Date_StarOfMonth
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: b1832b2c-997a-498b-8720-eeef8f758cff
+		summarizeBy: none
+		sourceColumn: Date_StarOfMonth
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Date_EndOfMonth
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: ea2b34ff-607d-416c-981a-0a9abf2147c8
+		summarizeBy: none
+		sourceColumn: Date_EndOfMonth
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Date_StarOfWeek
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 04abca88-3659-4424-97ba-dc88ff418805
+		summarizeBy: none
+		sourceColumn: Date_StarOfWeek
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Date_EndOfWeek
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 47bd6d85-96af-4099-8fbb-0212fc31aafb
+		summarizeBy: none
+		sourceColumn: Date_EndOfWeek
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column IdPeriod
+		dataType: int64
+		formatString: 0
+		lineageTag: 68d86536-dba3-4a80-a322-af8093ed3543
+		summarizeBy: none
+		sourceColumn: IdPeriod
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Dim_Date = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Dim_Date"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,120 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.5.0/schema.json",
+  "name": "9ffac31c87d291e78054",
+  "position": {
+    "x": 33.658023893304183,
+    "y": 284.24360177464234,
+    "z": 4000,
+    "height": 328,
+    "width": 551,
+    "tabOrder": 4000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "This report is part of a broader Formula 1 data engineering project focused on building an end-to-end, fully automated analytics pipeline.",
+                    "textStyle": {
+                      "fontSize": "11pt",
+                      "color": "#cccccc"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": ""
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Using web scraping from ",
+                    "textStyle": {
+                      "fontSize": "11pt",
+                      "color": "#cccccc"
+                    }
+                  },
+                  {
+                    "value": "F1.com",
+                    "textStyle": {
+                      "fontSize": "11pt",
+                      "color": "#a1343c"
+                    }
+                  },
+                  {
+                    "value": ", the project captures both historical and race-weekend data, processes it through an ETL pipeline built on Microsoft Fabric, and makes it available for exploration through Power BI.",
+                    "textStyle": {
+                      "fontSize": "11pt",
+                      "color": "#cccccc"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": ""
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "While the underlying dataset is intentionally compact, it supports analysis from multiple perspectives, drivers, teams, circuits, seasons, regulations, and event formats.",
+                    "textStyle": {
+                      "fontSize": "11pt",
+                      "color": "#cccccc"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": ""
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "The system is designed to run autonomously every race weekend and to evolve alongside Formula 1 itself.",
+                    "textStyle": {
+                      "fontSize": "11pt",
+                      "color": "#cccccc"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "background": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

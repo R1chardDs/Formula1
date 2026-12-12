@@ -1,0 +1,17 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.4.0/schema.json",
+  "name": "f86061e7ed8b7007ec20",
+  "position": {
+    "x": 0,
+    "y": 0,
+    "z": 8000,
+    "height": 720,
+    "width": 1280,
+    "tabOrder": 3000
+  },
+  "visualGroup": {
+    "displayName": "SeasonFilters",
+    "groupMode": "ScaleMode"
+  },
+  "isHidden": true
+}

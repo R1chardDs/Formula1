@@ -1,0 +1,64 @@
+table Dim_Events
+	lineageTag: a1404b3f-22f1-4bfb-ad61-0bbc763d2f06
+
+	column Id
+		dataType: int64
+		formatString: 0
+		lineageTag: 8a6670a2-84dd-4dad-bef7-b811bce34e0c
+		summarizeBy: count
+		sourceColumn: Id
+
+		annotation SummarizationSetBy = Automatic
+
+	column Race_Id
+		dataType: int64
+		formatString: 0
+		lineageTag: 42a972d4-dd71-468c-9a94-40cd2b836ae7
+		summarizeBy: none
+		sourceColumn: Race_Id
+
+		annotation SummarizationSetBy = Automatic
+
+	column TotalRows
+		dataType: int64
+		formatString: 0
+		lineageTag: 4b5b79f3-3ce1-4a2d-8f50-6bbd6bdb7c7a
+		summarizeBy: sum
+		sourceColumn: TotalRows
+
+		annotation SummarizationSetBy = Automatic
+
+	column EventName
+		dataType: string
+		lineageTag: eb7d7041-3671-4353-8e34-684c06253efa
+		summarizeBy: none
+		sourceColumn: EventName
+		sortByColumn: Id
+
+		changedProperty = SortByColumn
+
+		annotation SummarizationSetBy = Automatic
+
+	column EventOrder
+		dataType: int64
+		formatString: 0
+		lineageTag: 63c30c27-ef33-4dd1-ba25-13fafd84576f
+		summarizeBy: sum
+		sourceColumn: EventOrder
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Dim_Events = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Databases("43744gk6unre7lkznugqug2kpu-66jf2juva54uxmtsbydcqhcjyu.datawarehouse.fabric.microsoft.com"),
+				    Lake_F1_Bronze = Source{[Name="Lake_F1_Gold"]}[Data],
+				    dbo_Dim_Countrys = Lake_F1_Bronze{[Schema="bi",Item="vw_Dim_Events"]}[Data]
+				in
+				    dbo_Dim_Countrys
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.4.0/schema.json",
+  "name": "8c9fd588398b3cd13680",
+  "position": {
+    "x": 1048.01652892562,
+    "y": 137.00891520791305,
+    "z": 1000,
+    "height": 385.45454545454544,
+    "width": 141.81818181818181,
+    "tabOrder": 1000
+  },
+  "visualGroup": {
+    "displayName": "MenuInside",
+    "groupMode": "ScaleMode"
+  },
+  "parentGroupName": "0f62e8d07989807a0d1a"
+}
