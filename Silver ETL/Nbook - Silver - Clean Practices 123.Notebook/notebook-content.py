@@ -40,7 +40,9 @@ import pyspark.sql.functions as F
 from pyspark.sql.types import *
 from pyspark.sql.window import Window
 
-w = Window.partitionBy("race_id", "practice_no")
+w = Window.partitionBy("season", "race_id", "practice_no")
+# La diferencia se mide contra P1. Una vuelta sin tiempo ni diferencia sigue siendo nula.
+leader_time = F.min(F.when(F.col("position") == 1, F.col("time_s"))).over(w)
 
 df_src = spark.sql(
     "SELECT * FROM Lake_F1_Silver.staging.Practices" 
@@ -79,11 +81,10 @@ df_CleanPractices = (
         .withColumn("Practice", F.concat_ws(" ", F.lit("Practice"), F.col("practice_no").cast("string")))
         .withColumn("Clean_Driver_Name", F.trim(F.regexp_replace(F.col("driver_name"), " ", " ")) )
         .drop("interval","interval_s")
-        .withColumn("base_time_s", F.first("time_s", ignorenulls=True).over(w))
+        .withColumn("base_time_s", leader_time)
         .withColumn(
             "real_time_s",
-            F.when(F.col("gap_s").isNotNull(), F.col("base_time_s") + F.col("gap_s"))
-            .otherwise(F.col("base_time_s"))
+            F.coalesce(F.col("time_s"), F.col("base_time_s") + F.col("gap_s"))
     )
         .withColumn("real_time_s", F.round("real_time_s", 3))
 )
