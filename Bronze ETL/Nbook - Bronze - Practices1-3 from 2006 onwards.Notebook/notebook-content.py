@@ -74,13 +74,25 @@ import pandas as pd
 src_table = "All_Races"
 src_workspace = target_workspace
 src_lakehouse = target_lakehouse
-src_shecma = "dbo"
+src_shecma = "staging"
 
 src_path = "abfss://" + src_workspace + "@onelake.dfs.fabric.microsoft.com/" + src_lakehouse + ".Lakehouse/Tables/" + src_shecma + "/" + src_table
 
 spark_races_all = spark.read.format("delta").load(src_path)
 spark_races = spark_races_all.filter( (F.col("season") == Prm_Season_Year) & (F.col("bronze") == "N" ) )
 races_pdf = spark_races.toPandas()
+if len(races_pdf) != spark_races_all.count() or races_pdf["url"].isna().any():
+    raise RuntimeError("El lote contiene carreras fuera de la temporada, ya procesadas o sin URL.")
+
+
+def require_participants(frame):
+    # Controlar el grano antes de que la copia a dbo pueda persistir duplicados.
+    keys = ['car_number']
+    if frame.empty or not set(keys).issubset(frame.columns):
+        raise ValueError("Sin participantes o cambió el esquema de la sesión.")
+    entrants = frame.loc[frame["car_number"].notna(), keys]
+    if entrants.empty or entrants.isna().any().any() or entrants.duplicated().any():
+        raise ValueError(f"Participantes ausentes o claves inválidas: {keys}")
 
 UDF_ITEM = "Fx - Fetchhtml"
 fns = notebookutils.udf.getFunctions(UDF_ITEM)
@@ -278,21 +290,20 @@ def parse_practice(url: str, practice_no: int):
 
 
 # ------ Loop FP1 usando races_pdf existente y envío a Spark con tu helper to_spark ------
-all_p1_pdf, p1_errors = [], []
+all_p1_pdf = []
 
 for race_url in races_pdf["url"].tolist():
     p1_url = with_practice(race_url, 1)
     try:
         p1_df = parse_practice(p1_url, practice_no=1)
-        if p1_df.empty:
-            continue
+        require_participants(p1_df)
         m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
         p1_df["race_id"] = int(m.group(1)) if m else None
         p1_df["gp_slug"] = m.group(2) if m else None
         p1_df["season"]  = Prm_Season_Year
         all_p1_pdf.append(p1_df)
     except Exception as e:
-        p1_errors.append({"url": p1_url, "error": str(e)})
+        raise RuntimeError(f"Error de extracción en {p1_url}") from e
 
 practice1_pdf = pd.concat(all_p1_pdf, ignore_index=True) if all_p1_pdf else pd.DataFrame()
 spark_practice1 = to_spark(practice1_pdf, SCHEMA_PRACTICE)
@@ -316,22 +327,22 @@ races_no_sprint = (
     .copy()
 )
 
-# 2) Iterar y parsear FP2
-all_p2_pdf, p2_errors = [], []
+# En 2021 y 2022 los fines de semana sprint también tuvieron FP2.
+races_fp2 = races_pdf if int(Prm_Season_Year) in (2021, 2022) else races_no_sprint
+all_p2_pdf = []
 
-for race_url in races_no_sprint["url"].tolist():
+for race_url in races_fp2["url"].tolist():
     p2_url = with_practice(race_url, 2)  # .../practice/2
     try:
         p2_df = parse_practice(p2_url, practice_no=2)
-        if p2_df.empty:
-            continue
+        require_participants(p2_df)
         m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
         p2_df["race_id"] = int(m.group(1)) if m else None
         p2_df["gp_slug"] = m.group(2) if m else None
         p2_df["season"]  = Prm_Season_Year
         all_p2_pdf.append(p2_df)
     except Exception as e:
-        p2_errors.append({"url": p2_url, "error": str(e)})
+        raise RuntimeError(f"Error de extracción en {p2_url}") from e
 
 practice2_pdf = pd.concat(all_p2_pdf, ignore_index=True) if all_p2_pdf else pd.DataFrame()
 
@@ -350,21 +361,20 @@ spark_practice2.write.format("delta").mode("overwrite").option("overwriteSchema"
 # CELL ********************
 
 # 2) Iterar y parsear FP3
-all_p3_pdf, p3_errors = [], []
+all_p3_pdf = []
 
 for race_url in races_no_sprint["url"].tolist():
     p3_url = with_practice(race_url, 3)  # .../practice/3
     try:
         p3_df = parse_practice(p3_url, practice_no=3)
-        if p3_df.empty:
-            continue
+        require_participants(p3_df)
         m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
         p3_df["race_id"] = int(m.group(1)) if m else None
         p3_df["gp_slug"] = m.group(2) if m else None
         p3_df["season"]  = Prm_Season_Year
         all_p3_pdf.append(p3_df)
     except Exception as e:
-        p3_errors.append({"url": p3_url, "error": str(e)})
+        raise RuntimeError(f"Error de extracción en {p3_url}") from e
 
 practice3_pdf = pd.concat(all_p3_pdf, ignore_index=True) if all_p3_pdf else pd.DataFrame()
 

@@ -127,10 +127,14 @@ def list_race_links(season: int = 2025):
         if not race_result_url:
             return False
         base = race_result_url.rsplit("/", 1)[0]  # quita 'race-result'
+        requests_ok = 0
         for suffix in ("sprint-results", "sprint-qualifying", "sprint-grid"):
             test_url = f"{base}/{suffix}"
             try:
                 h = fns.fetch_html(test_url)
+                if not h or not h.strip():
+                    continue
+                requests_ok += 1
             except requests.RequestException:
                 continue
 
@@ -156,6 +160,8 @@ def list_race_links(season: int = 2025):
                 driver_col = next((c for c in t.columns if str(c).strip().lower() == "driver"), None)
                 if driver_col is not None and t.shape[0] > 0 and t[driver_col].dropna().astype(str).str.strip().ne("").any():
                     return True
+        if not requests_ok:
+            raise RuntimeError(f"No se pudo comprobar el formato sprint de {base}")
         return False
     # -------------------------------------
 
@@ -190,7 +196,9 @@ def list_race_links(season: int = 2025):
                     url = abs_url.rstrip("/") + "/race-result"
                     break
 
-        sprint_flag = "Y" if _has_sprint(url) else "N"
+        if not url or not url.startswith(base_url + "/") or not gp_text or not date_text:
+            raise RuntimeError(f"Carrera sin enlace oficial, nombre o fecha en {index_url}")
+        sprint_flag = "Y" if season >= 2021 and _has_sprint(url) else "N"
 
         data.append({
             "season": season,
@@ -206,6 +214,8 @@ def list_race_links(season: int = 2025):
     return pd.DataFrame(data)
 
 races_pdf = list_race_links(Prm_Season_Year)           # pandas DF con season/gp/date_text/url
+if races_pdf.empty:
+    raise RuntimeError("El índice no devolvió carreras. Se conserva el staging previo.")
 spark_races_ = to_spark(races_pdf, SCHEMA_RACES)
 
 spark_races = (
@@ -218,7 +228,9 @@ spark_races = (
     .drop("race_id_str")
 )
 
-spark_races = spark_races.dropDuplicates(["race_id"])
+# Mantener todas las versiones hasta validar el catálogo en Identify New Season Races.
+if spark_races.filter(F.col("race_id").isNull() | (F.col("race_id") <= 0)).take(1):
+    raise RuntimeError("El índice contiene una carrera sin identificador válido.")
 
 #display(spark_races)
 spark_races.write.format("delta").mode("overwrite").option("overwriteSchema","true").save(tgt_path)

@@ -44,6 +44,35 @@
         "dependsOn": []
       },
       {
+        "type": "IfCondition",
+        "typeProperties": {
+          "expression": {
+            "value": "@not(equals(length(activity('Current Season').output.value),1))",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "type": "Fail",
+              "typeProperties": {
+                "message": "dbo.F1_Years debe tener exactamente una fila con IsCurrentSeason = Y.",
+                "errorCode": "F1_SEASON_COUNT"
+              },
+              "name": "Stop invalid season selection",
+              "dependsOn": []
+            }
+          ]
+        },
+        "name": "Check current season",
+        "dependsOn": [
+          {
+            "activity": "Current Season",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
         "type": "ForEach",
         "typeProperties": {
           "isSequential": true,
@@ -129,7 +158,7 @@
         "name": "ForEach1",
         "dependsOn": [
           {
-            "activity": "Current Season",
+            "activity": "Check current season",
             "dependencyConditions": [
               "Succeeded"
             ]

@@ -831,6 +831,35 @@
             ]
           }
         ]
+      },
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "079c0302-a6c2-9120-4dd8-46050820d833",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "Prm_Season_Year": {
+              "value": 0,
+              "type": "int"
+            }
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Validate Bronze batch",
+        "dependsOn": [
+          {
+            "activity": "Starting Grid",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
       }
     ]
   }

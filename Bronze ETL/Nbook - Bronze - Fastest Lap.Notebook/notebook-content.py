@@ -68,13 +68,25 @@ import pandas as pd
 src_table = "All_Races"
 src_workspace = target_workspace
 src_lakehouse = target_lakehouse
-src_shecma = "dbo"
+src_shecma = "staging"
 
 src_path = "abfss://" + src_workspace + "@onelake.dfs.fabric.microsoft.com/" + src_lakehouse + ".Lakehouse/Tables/" + src_shecma + "/" + src_table
 
 spark_races_all = spark.read.format("delta").load(src_path)
 spark_races = spark_races_all.filter( (F.col("season") == Prm_Season_Year) & (F.col("bronze") == "N" ) )
 races_pdf = spark_races.toPandas()
+if len(races_pdf) != spark_races_all.count() or races_pdf["url"].isna().any():
+    raise RuntimeError("El lote contiene carreras fuera de la temporada, ya procesadas o sin URL.")
+
+
+def require_participants(frame):
+    # Controlar el grano antes de que la copia a dbo pueda persistir duplicados.
+    keys = ['car_number']
+    if frame.empty or not set(keys).issubset(frame.columns):
+        raise ValueError("Sin participantes o cambió el esquema de la sesión.")
+    entrants = frame.loc[frame["car_number"].notna(), keys]
+    if entrants.empty or entrants.isna().any().any() or entrants.duplicated().any():
+        raise ValueError(f"Participantes ausentes o claves inválidas: {keys}")
 
 UDF_ITEM = "Fx - Fetchhtml"
 fns = notebookutils.udf.getFunctions(UDF_ITEM)
@@ -265,21 +277,20 @@ def parse_fastest_laps(url: str):
 
 
 # --- usar el races_pdf existente para extraer fastest-laps ---
-all_fl_pdf, fl_errors = [], []
+all_fl_pdf = []
 
 for race_url in races_pdf["url"].tolist():
     fl_url = with_suffix(race_url, "fastest-laps")
     try:
         fl_df = parse_fastest_laps(fl_url)
-        if fl_df.empty:
-            continue
+        require_participants(fl_df)
         m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
         fl_df["race_id"] = int(m.group(1)) if m else None
         fl_df["gp_slug"] = m.group(2) if m else None
         fl_df["season"]  = Prm_Season_Year
         all_fl_pdf.append(fl_df)
     except Exception as e:
-        fl_errors.append({"url": fl_url, "error": str(e)})
+        raise RuntimeError(f"Error de extracción en {fl_url}") from e
 
 fastest_laps_pdf = pd.concat(all_fl_pdf, ignore_index=True) if all_fl_pdf else pd.DataFrame()
 

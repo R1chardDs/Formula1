@@ -157,7 +157,7 @@
           {
             "activity": "Dim MainTeams",
             "dependencyConditions": [
-              "Completed"
+              "Succeeded"
             ]
           }
         ]
@@ -244,7 +244,7 @@
           {
             "activity": "Dim Country",
             "dependencyConditions": [
-              "Completed"
+              "Succeeded"
             ]
           }
         ]
@@ -331,7 +331,7 @@
           {
             "activity": "Dim Drivers",
             "dependencyConditions": [
-              "Completed"
+              "Succeeded"
             ]
           }
         ]

@@ -429,8 +429,8 @@
                 "properties": {
                   "type": "Lakehouse",
                   "typeProperties": {
-                    "artifactId": "0a2daead-ec2a-ae4e-4af7-f73d0fb46a7a",
-                    "workspaceId": "00000000-0000-0000-0000-000000000000",
+                    "artifactId": "0fb46a7a-f73d-4af7-ae4e-ec2a0a2daead",
+                    "workspaceId": "265d92f7-0795-4b79-b272-0e06281c49c5",
                     "rootFolder": "Tables"
                   },
                   "externalReferences": {
@@ -460,6 +460,8 @@
           "secureOutput": false
         },
         "name": "Race Notes",
+        "state": "Inactive",
+        "onInactiveMarkAs": "Succeeded",
         "dependsOn": [
           {
             "activity": "Qualifying",
@@ -872,7 +874,7 @@
           "secureInput": false,
           "secureOutput": false
         },
-        "name": "Delete Notes",
+        "name": "Validate Gold and close batch",
         "dependsOn": [
           {
             "activity": "Starting Grid",

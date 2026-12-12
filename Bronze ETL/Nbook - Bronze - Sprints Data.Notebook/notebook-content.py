@@ -110,13 +110,25 @@ import pandas as pd
 src_table = "All_Races"
 src_workspace = target_workspace
 src_lakehouse = target_lakehouse
-src_shecma = "dbo"
+src_shecma = "staging"
 
 src_path = "abfss://" + src_workspace + "@onelake.dfs.fabric.microsoft.com/" + src_lakehouse + ".Lakehouse/Tables/" + src_shecma + "/" + src_table
 
 spark_races_all = spark.read.format("delta").load(src_path)
 spark_races = spark_races_all.filter( (F.col("season") == Prm_Season_Year) & (F.col("bronze") == "N" ) )
 races_pdf = spark_races.toPandas()
+if len(races_pdf) != spark_races_all.count() or races_pdf["url"].isna().any():
+    raise RuntimeError("El lote contiene carreras fuera de la temporada, ya procesadas o sin URL.")
+
+
+def require_participants(frame):
+    # Controlar el grano antes de que la copia a dbo pueda persistir duplicados.
+    keys = ['car_number']
+    if frame.empty or not set(keys).issubset(frame.columns):
+        raise ValueError("Sin participantes o cambió el esquema de la sesión.")
+    entrants = frame.loc[frame["car_number"].notna(), keys]
+    if entrants.empty or entrants.isna().any().any() or entrants.duplicated().any():
+        raise ValueError(f"Participantes ausentes o claves inválidas: {keys}")
 
 UDF_ITEM = "Fx - Fetchhtml"
 fns = notebookutils.udf.getFunctions(UDF_ITEM)
@@ -278,14 +290,13 @@ races_sprint = (
 # ===== Ejecutar SÓLO si la temporada tiene Sprint Qualifying en F1.com (>= 2023) =====
 if int(Prm_Season_Year) >= 2023:
     # 2) Iterar y parsear Sprint Qualifying (misma estructura que qualifying)
-    all_sq_pdf, sq_errors = [], []
+    all_sq_pdf = []
 
     for race_url in races_sprint["url"].tolist():  # asume races_sprint ya filtrado por sprint == Y/S
         sq_url = with_suffix(race_url, "sprint-qualifying")
         try:
             sq_df = parse_qualifying(sq_url)  # reutiliza parser de qualifying
-            if sq_df.empty:
-                continue
+            require_participants(sq_df)
             m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
             sq_df["race_id"]    = int(m.group(1)) if m else None
             sq_df["gp_slug"]    = m.group(2) if m else None
@@ -293,7 +304,7 @@ if int(Prm_Season_Year) >= 2023:
             sq_df["source_url"] = sq_url
             all_sq_pdf.append(sq_df)
         except Exception as e:
-            sq_errors.append({"url": sq_url, "error": str(e)})
+            raise RuntimeError(f"Error de extracción en {sq_url}") from e
 
     sprint_qualifying_pdf = pd.concat(all_sq_pdf, ignore_index=True) if all_sq_pdf else pd.DataFrame()
 
@@ -313,6 +324,7 @@ else:
     ]
     sprint_qualifying_pdf = pd.DataFrame(columns=min_cols_sq)
     spark_sprint_qualifying = to_spark(sprint_qualifying_pdf, SCHEMA_QUALI)
+    spark_sprint_qualifying.write.format("delta").mode("overwrite").save(tgt_path_qualy)
     print(f"Temporada {Prm_Season_Year}: no se extrae Sprint Qualifying (solo disponible desde 2023).")
 
 
@@ -390,21 +402,20 @@ def parse_sprint_grid(url: str):
     return df
 
 # --- Iterar y armar Sprint Grid ---
-all_sgrid_pdf, sgrid_errors = [], []
+all_sgrid_pdf = []
 
 for race_url in races_sprint["url"].tolist():
     sg_url = with_suffix(race_url, "sprint-grid")
     try:
         sg_df = parse_sprint_grid(sg_url)
-        if sg_df.empty:
-            continue
+        require_participants(sg_df)
         m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
         sg_df["race_id"] = int(m.group(1)) if m else None
         sg_df["gp_slug"] = m.group(2) if m else None
         sg_df["season"]  = Prm_Season_Year
         all_sgrid_pdf.append(sg_df)
     except Exception as e:
-        sgrid_errors.append({"url": sg_url, "error": str(e)})
+        raise RuntimeError(f"Error de extracción en {sg_url}") from e
 
 sprint_grid_pdf = pd.concat(all_sgrid_pdf, ignore_index=True) if all_sgrid_pdf else pd.DataFrame()
 
@@ -516,14 +527,13 @@ def parse_race_result(url: str):
     df["scraped_at_utc"] = datetime.utcnow().isoformat(timespec="seconds")
     return df
 # 2) Iterar y parsear sprint-results (misma estructura que race-result)
-all_sr_pdf, sr_errors = [], []
+all_sr_pdf = []
 
 for race_url in races_sprint["url"].tolist():
     sr_url = with_suffix(race_url, "sprint-results")
     try:
         sr_df = parse_race_result(sr_url)   # reutiliza tu parser de race result
-        if sr_df.empty:
-            continue
+        require_participants(sr_df)
         m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
         sr_df["race_id"]    = int(m.group(1)) if m else None
         sr_df["gp_slug"]    = m.group(2) if m else None
@@ -531,11 +541,14 @@ for race_url in races_sprint["url"].tolist():
         sr_df["source_url"] = sr_url  # asegura el URL de sprint
         all_sr_pdf.append(sr_df)
     except Exception as e:
-        sr_errors.append({"url": sr_url, "error": str(e)})
+        raise RuntimeError(f"Error de extracción en {sr_url}") from e
 
 sprint_results_pdf = pd.concat(all_sr_pdf, ignore_index=True) if all_sr_pdf else pd.DataFrame()
 
 # 3) A Spark con el mismo schema de resultados
+# El contrato de staging es texto y el destino es entero. Evitar "1.0" si hubo un DNS.
+if not sprint_results_pdf.empty:
+    sprint_results_pdf["position"] = sprint_results_pdf["position"].astype("Int64").astype("string")
 spark_sprint_results = to_spark(sprint_results_pdf, SCHEMA_RESULTS)
 
 #display(spark_sprint_results)

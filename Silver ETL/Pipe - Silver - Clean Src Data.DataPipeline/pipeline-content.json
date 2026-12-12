@@ -4,6 +4,45 @@
       {
         "type": "TridentNotebook",
         "typeProperties": {
+          "notebookId": "347d13da-361f-8e62-4f72-6e3346d53068",
+          "workspaceId": "00000000-0000-0000-0000-000000000000"
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Clean Dim Country",
+        "dependsOn": []
+      },
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "eec0215b-f254-a56a-4db3-2a2c42fc99b1",
+          "workspaceId": "00000000-0000-0000-0000-000000000000"
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Clean Dim Main Teams",
+        "dependsOn": [
+          {
+            "activity": "Clean Dim Country",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
           "notebookId": "1a3c9561-948c-a208-4e62-ae1deb6b248d",
           "workspaceId": "00000000-0000-0000-0000-000000000000"
         },
@@ -15,7 +54,14 @@
           "secureOutput": false
         },
         "name": "Clean Dim Drivers",
-        "dependsOn": []
+        "dependsOn": [
+          {
+            "activity": "Clean Dim Main Teams",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
       },
       {
         "type": "TridentNotebook",
@@ -89,8 +135,8 @@
       {
         "type": "TridentNotebook",
         "typeProperties": {
-          "notebookId": "a603772e-4ab7-8d62-4fa2-53e8654bbd90",
-          "workspaceId": "00000000-0000-0000-0000-000000000000"
+          "notebookId": "654bbd90-53e8-4fa2-8d62-4ab7a603772e",
+          "workspaceId": "265d92f7-0795-4b79-b272-0e06281c49c5"
         },
         "policy": {
           "timeout": "0.12:00:00",
@@ -100,6 +146,8 @@
           "secureOutput": false
         },
         "name": "Clean Old Qualy",
+        "state": "Inactive",
+        "onInactiveMarkAs": "Succeeded",
         "dependsOn": [
           {
             "activity": "Clean Fast Laps",

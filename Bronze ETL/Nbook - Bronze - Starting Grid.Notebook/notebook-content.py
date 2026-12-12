@@ -63,13 +63,25 @@ import pandas as pd
 src_table = "All_Races"
 src_workspace = target_workspace
 src_lakehouse = target_lakehouse
-src_shecma = "dbo"
+src_shecma = "staging"
 
 src_path = "abfss://" + src_workspace + "@onelake.dfs.fabric.microsoft.com/" + src_lakehouse + ".Lakehouse/Tables/" + src_shecma + "/" + src_table
 
 spark_races_all = spark.read.format("delta").load(src_path)
 spark_races = spark_races_all.filter( (F.col("season") == Prm_Season_Year) & (F.col("bronze") == "N" ) )
 races_pdf = spark_races.toPandas()
+if len(races_pdf) != spark_races_all.count() or races_pdf["url"].isna().any():
+    raise RuntimeError("El lote contiene carreras fuera de la temporada, ya procesadas o sin URL.")
+
+
+def require_participants(frame):
+    # Controlar el grano antes de que la copia a dbo pueda persistir duplicados.
+    keys = ['car_number']
+    if frame.empty or not set(keys).issubset(frame.columns):
+        raise ValueError("Sin participantes o cambió el esquema de la sesión.")
+    entrants = frame.loc[frame["car_number"].notna(), keys]
+    if entrants.empty or entrants.isna().any().any() or entrants.duplicated().any():
+        raise ValueError(f"Participantes ausentes o claves inválidas: {keys}")
 
 UDF_ITEM = "Fx - Fetchhtml"
 fns = notebookutils.udf.getFunctions(UDF_ITEM)
@@ -197,21 +209,20 @@ def parse_starting_grid(url: str):
 
 
 # --- usar el races_pdf existente para extraer starting-grid ---
-all_grid_pdf, grid_errors = [], []
+all_grid_pdf = []
 
 for race_url in races_pdf["url"].tolist():
     sg_url = with_suffix(race_url, "starting-grid")
     try:
         sg_df = parse_starting_grid(sg_url)
-        if sg_df.empty:
-            continue
+        require_participants(sg_df)
         m = re.search(r"/races/(\d+)/([^/]+)/", race_url)
         sg_df["race_id"] = int(m.group(1)) if m else None
         sg_df["gp_slug"] = m.group(2) if m else None
         sg_df["season"]  = Prm_Season_Year
         all_grid_pdf.append(sg_df)
     except Exception as e:
-        grid_errors.append({"url": sg_url, "error": str(e)})
+        raise RuntimeError(f"Error de extracción en {sg_url}") from e
 
 starting_grid_pdf = pd.concat(all_grid_pdf, ignore_index=True) if all_grid_pdf else pd.DataFrame()
 

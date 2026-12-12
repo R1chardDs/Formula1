@@ -63,6 +63,35 @@
         ]
       },
       {
+        "type": "IfCondition",
+        "typeProperties": {
+          "expression": {
+            "value": "@not(equals(length(activity('Filter Current Season').output.value),1))",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "type": "Fail",
+              "typeProperties": {
+                "message": "dbo.F1_Years debe tener exactamente una fila con IsCurrentSeason = Y.",
+                "errorCode": "F1_SEASON_COUNT"
+              },
+              "name": "Stop invalid season selection",
+              "dependsOn": []
+            }
+          ]
+        },
+        "name": "Check current season",
+        "dependsOn": [
+          {
+            "activity": "Filter Current Season",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
         "type": "ForEach",
         "typeProperties": {
           "isSequential": true,
@@ -390,45 +419,13 @@
                   ]
                 }
               ]
-            },
-            {
-              "type": "TridentNotebook",
-              "typeProperties": {
-                "notebookId": "079c0302-a6c2-9120-4dd8-46050820d833",
-                "workspaceId": "00000000-0000-0000-0000-000000000000",
-                "parameters": {
-                  "Prm_Season_Year": {
-                    "value": {
-                      "value": "@variables('Var_Year')",
-                      "type": "Expression"
-                    },
-                    "type": "int"
-                  }
-                }
-              },
-              "policy": {
-                "timeout": "0.12:00:00",
-                "retry": 0,
-                "retryIntervalInSeconds": 30,
-                "secureInput": false,
-                "secureOutput": false
-              },
-              "name": "Set year processed",
-              "dependsOn": [
-                {
-                  "activity": "Year greater than 2020",
-                  "dependencyConditions": [
-                    "Succeeded"
-                  ]
-                }
-              ]
             }
           ]
         },
         "name": "ForEach1",
         "dependsOn": [
           {
-            "activity": "Filter Current Season",
+            "activity": "Check current season",
             "dependencyConditions": [
               "Succeeded"
             ]
