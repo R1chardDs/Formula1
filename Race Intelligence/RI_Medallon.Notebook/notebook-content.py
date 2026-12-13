@@ -369,7 +369,7 @@ def _med_stints(raw, ids, counts, silver, record):
         age = row.get("tyre_age_at_start")
         stint = dict(**ids[n], stint_number=k, lap_start=start, lap_end=last, compound=compound,
                      tyre_age_at_start=_med_int(age, 0) if age is not None else None)
-        silver["Stint"].append(dict(**stint, source_lap_end=end, clipped=end != last))
+        silver["Stint"].append(dict(**stint, source_lap_end=row.get("_original_end",end), clipped=end != last))
         for lap in range(start, last+1):
             index[n, lap] = stint
     missing = sum(counts.values()) - len(index)
@@ -588,6 +588,7 @@ def _med_facts(laps, stints, pit_laps, positions, ids, start, silver, gold, reco
             (pit_out or (n, lap-1) in pit_laps, "PIT_OUT"), (pit_out is None, "UNKNOWN_PIT_OUT"),
             (caution, "CAUTION"), (caution is None, "UNKNOWN_CONTROL")
         ) if condition]
+        flags.extend(row.get("_ri_flags",()))
         base = dict(**ids[n], **timing, lap_number=lap, start_us=us, end_us=end, lap_duration_s=duration,
             sector_1_s=sectors[0], sector_2_s=sectors[1], sector_3_s=sectors[2],
             is_pit_in_lap=pit_in, is_pit_out_lap=pit_out, is_timed=duration is not None,
@@ -668,6 +669,7 @@ RI_MAP.update({(2026, rid): ref[4] for rid, ref in _RI_2026.items()})
 
 def ri_version(c):
     # Las transformaciones y las huellas del piloto histórico siguen vigentes.
+    if c.get("recovery") or c.get("profile")=="identities":return "ri-1.3.0"
     if c.get("empty_stints"):return "ri-1.2.1"
     if c.get("pit_reconciliation"):return "ri-1.2.0"
     return "ri-1.1.0" if c["season"] == 2026 else RI_CODE
@@ -703,6 +705,8 @@ def ri_frame(c,name,rows):
     ddl=RI_SCOPE+", "+(RI_DDL.get(name) or SCHEMAS[name])
     common={k:c.get(k) for k in ["season","race_id","session_key","profile","run_id","release_id"]}
     common["ingested_at"]=ri_now()
+    if name in ("DriverIdentity","DriverBridge"):
+        for field in ("session_key","season","race_id"):common.pop(field)
     return spark.createDataFrame([{**r,**common} for r in rows],ddl).coalesce(1)
 
 def ri_write(c,layer,name,rows,predicate=None,merge=None,cond=None):
@@ -737,7 +741,8 @@ def ri_lease(c,status,items=(),next_attempt=None):
         if len(held)!=1 or held[0]["run_id"]!=c["run_id"]:raise RuntimeError("Ya hay un escritor activo")
 
 def ri_scope(profile):
-    if mode not in ("new","resume","correct","checkpoint","historical"):raise ValueError("Modo no admitido")
+    if mode not in ("new","resume","correct","checkpoint","historical") and not (
+        profile=="identities" and mode=="identities"):raise ValueError("Modo no admitido")
     if mode=="correct" and not re.fullmatch(r"[\w .-]{5,120}",reason.strip()):raise ValueError("Motivo requerido")
     if not (1<=int(max_requests)<=24 and 1<=int(max_minutes)<=20):raise ValueError("Presupuesto inválido")
     for layer,ns in RI_LAKES.items():
@@ -747,6 +752,11 @@ def ri_scope(profile):
     active={(r["season"],r["race_id"],r["profile"]):r["release_id"] for r in releases}
     if len(active)!=len(releases):raise ValueError("Más de una versión activa")
     chosen=(int(season),int(race_id))
+    if profile=="identities":
+        if (*chosen,int(session_key))!=(0,0,0):raise ValueError("La identidad abarca el catálogo activo")
+        return dict(season=None,race_id=None,session_key=None,profile=profile,mode=mode,run_id=str(uuid.uuid4()),
+                    release_id=None,active=None,core_id=None,max_requests=int(max_requests),
+                    deadline=ri_start+int(max_minutes)*60)
     if chosen==(0,0) and int(session_key)==0 and profile=="core" and mode in ("new","resume"):
         pending=ri_control_rows("Bronze","WorkItem")
         eligible=[]
@@ -773,11 +783,12 @@ def ri_scope(profile):
     core_id=active.get((y,i,"core"))
     if profile!="core" and not core_id:raise ValueError("Falta la versión publicada de carrera")
     current=active.get((y,i,profile))
+    selected=current
     if profile!="core" and current and any(r["release_id"]==current and r["core_id"]!=core_id for r in releases):
         if mode=="new":raise ValueError("Versión de carrera cambiada, reanudar para recalcular")
         current=None
     return dict(season=y,race_id=i,session_key=RI_MAP[chosen],profile=profile,mode=mode,run_id=str(uuid.uuid4()),
-                release_id=None,active=current,core_id=core_id if profile!="core" else None,official=official,
+                release_id=None,active=current,selected=selected,core_id=core_id if profile!="core" else None,official=official,
                 pits=read_ref("Gold","Pit_Stops","Season,Race_Id,Car_Number,Stops,Lap,Pit_Secs"+(",Time_Of_Day" if y==2026 else "")),
                 max_requests=int(max_requests),deadline=ri_start+int(max_minutes)*60)
 
@@ -792,8 +803,10 @@ def ri_stage(c,f,model,m):
         sorted((k,v.get("logical_hash")) for k,v in f.blocks.items()),
         ri_rows_hash(c["official"]),ri_rows_hash(pit_ref)])
     rel=c["release_id"]
-    if rel==c["active"]:return "UNCHANGED"
     valid=model["publishable"] and len(checks)>0 and not any(r["status"]=="FAIL" for r in checks)
+    if rel==c["active"]:
+        if not valid:raise ValueError("Los controles fallaron en una versión activa")
+        return "UNCHANGED"
     publish=[("Gold","SessionQuality",checks)]
     if valid:
         publish.extend((layer,name,rows) for layer in ["Silver","Gold"] for name,rows in model[layer.lower()].items())
@@ -814,6 +827,23 @@ def ri_stage(c,f,model,m):
     if len(ri_read("Gold","Release",rel))!=1:raise RuntimeError("Puntero inválido")
     return "PUBLISHED"
 
+def ri_check_pointer(c):
+    # La primera lectura del alcance precede a la reserva. No usar un puntero ya desplazado.
+    table=ri_name("Gold","Release")
+    if table not in RI_KNOWN:
+        if any(x.tableName=="Release" for x in spark.sql("SHOW TABLES IN "+RI_LAKES["Gold"]+".ri").collect()):
+            RI_KNOWN.add(table)
+    if table in RI_KNOWN:
+        spark.catalog.refreshTable(table)
+    selected={c["profile"]:c["selected"]}
+    if c["profile"]!="core":selected["core"]=c["core_id"]
+    current=[r for r in ri_control_rows("Gold","Release") if
+             (r["season"],r["race_id"])==(c["season"],c["race_id"])]
+    for p,rel in selected.items():
+        ids=[r["release_id"] for r in current if r["profile"]==p]
+        if ids!=([] if rel is None else [rel]):
+            raise RuntimeError("Cambió la versión de carrera durante la reserva. Revisar antes de reanudar")
+
 def ri_main(profile,transform):
     c=ri_scope(profile)
     if not c:return ri_json({"status":"NO_CANDIDATES","requests":0})
@@ -829,8 +859,10 @@ def ri_main(profile,transform):
         else:
             ri_lease(c,"RUNNING")
             locked=True
+            if profile!="identities":ri_check_pointer(c)
             model=transform(c,f)
-            status="CHECKPOINT" if mode=="checkpoint" else ri_stage(c,f,model,m)
+            if profile=="identities":status=ri_identity_stage(c,f,model,m)
+            else:status="CHECKPOINT" if mode=="checkpoint" else ri_stage(c,f,model,m)
     except RILimit as stop:
         status="DEFERRED"
         diag=str(stop)
@@ -847,6 +879,57 @@ def ri_main(profile,transform):
         ri_write(c,"Bronze","LoadRun",[run])
     return ri_json(dict(run_id=c["run_id"],release_id=c["release_id"],session_key=c["session_key"],
                         **{k:v for k,v in run.items() if k!="metrics_json"},**m))
+
+# DDL del endpoint SQL de Lake_F1_Gold
+# CREATE VIEW [ri].[LapPace] AS
+# -- Consultar en el endpoint de Lake_F1_Gold. Las anulaciones afectan al ritmo, nunca a la distancia.
+# WITH decisions AS (
+#     SELECT m.release_id, m.event_us, m.sequence_number, m.[message] AS msg,
+#            CASE WHEN m.[message] LIKE '%REINSTATED%' THEN 0 ELSE 1 END AS deleted,
+#            TRY_CONVERT(int,SUBSTRING(m.[message],5,CHARINDEX(' ',m.[message]+' ',5)-5)) AS car,
+#            PATINDEX('% LAP [0-9]%',m.[message]) AS lap_pos, CHARINDEX(' TIME ',m.[message]) AS time_pos
+#     FROM Lake_F1_Silver.ri.RaceControl AS m
+#     JOIN Lake_F1_Silver.ri.[Session] AS s ON s.release_id=m.release_id
+#     WHERE m.[message] LIKE 'CAR %' AND (m.[message] LIKE '% DELETED %' OR m.[message] LIKE '%REINSTATED%')
+#       AND m.event_us>=s.start_us AND m.event_us<=s.end_us+CAST(7200000000 AS bigint)
+# ), tokens AS (
+#     SELECT release_id,event_us,sequence_number,deleted,car,
+#            CASE WHEN lap_pos>0 THEN TRY_CONVERT(int,LEFT(SUBSTRING(msg,lap_pos+5,10),
+#                 CHARINDEX(' ',SUBSTRING(msg,lap_pos+5,10)+' ')-1)) END AS lap,
+#            CASE WHEN time_pos>0 THEN LEFT(SUBSTRING(msg,time_pos+6,14),
+#                 CHARINDEX(' ',SUBSTRING(msg,time_pos+6,14)+' ')-1) END AS clock_text
+#     FROM decisions
+# ), parsed AS (
+#     SELECT release_id,event_us,sequence_number,deleted,car,lap,
+#            60000*TRY_CONVERT(int,LEFT(clock_text,NULLIF(CHARINDEX(':',clock_text),0)-1))
+#              + TRY_CONVERT(int,REPLACE(RIGHT(clock_text,6),'.','')) AS ms
+#     FROM tokens
+# ), reinstatements AS (
+#     -- Si el tiempo se repite, restituir únicamente la última anulación previa que coincida.
+#     SELECT d.release_id,d.car,d.event_us,d.lap,d.ms,
+#            ROW_NUMBER() OVER (PARTITION BY r.release_id,r.car,r.event_us,r.sequence_number
+#                               ORDER BY d.event_us DESC,d.sequence_number DESC) AS rn
+#     FROM parsed AS d JOIN parsed AS r ON d.release_id=r.release_id AND d.car=r.car
+#       AND d.event_us<r.event_us AND d.deleted=1 AND r.deleted=0
+#       AND (d.lap=r.lap OR (r.lap IS NULL AND d.ms=r.ms))
+# ), removed AS (
+#     SELECT d.release_id,d.car,d.lap,d.ms
+#     FROM parsed AS d
+#     WHERE d.deleted=1 AND NOT EXISTS (
+#         SELECT 1 FROM reinstatements AS r WHERE r.rn=1 AND r.release_id=d.release_id AND r.car=d.car
+#         AND r.event_us>=d.event_us AND (r.lap=d.lap OR (d.lap IS NULL AND r.ms=d.ms))
+#     )
+# )
+# SELECT f.*, b.person_id, p.driver_name, p.driver_code, b.release_id AS identity_release_id
+# FROM ri.LapFact AS f
+# JOIN ri.[Release] AS g ON g.release_id=f.release_id AND g.[profile]='core'
+# JOIN ri.DriverBridge AS b ON b.core_id=f.release_id AND b.driver_id=f.driver_id
+# JOIN ri.IdentityRelease AS a ON a.release_id=b.release_id
+# JOIN ri.DimDriver AS p ON p.release_id=b.release_id AND p.person_id=b.person_id
+# WHERE f.is_clean=1 AND NOT EXISTS (
+#     SELECT 1 FROM removed AS x WHERE x.release_id=f.release_id AND x.car=f.driver_number
+#     AND (x.lap=f.lap_number OR (x.lap IS NULL AND x.ms=ROUND(f.lap_duration_s*1000,0)))
+# )
 
 # METADATA ********************
 
