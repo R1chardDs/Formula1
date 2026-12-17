@@ -2452,3 +2452,410 @@ def strategy_v3_analysis(data,benchmark,baseline):
 # META   "language": "python",
 # META   "language_group": "synapse_pyspark"
 # META }
+
+# CELL ********************
+
+"""Pérdida neta de boxes y dispersión del servicio para ventanas de parada."""
+import numpy as np
+import pandas as pd
+
+
+def _pw_service(pit_loss, benchmark, session, history_ids, visible_losses):
+    """Solo GP cerrados indicados por el llamador y pérdidas ya visibles de este GP."""
+    sid = int(session.session_key)
+    season = int(session.season)
+    circuit = getattr(session, "gp_slug", None)
+    allowed = {int(k) for k in history_ids} - {sid}
+    dry = ("SOFT", "MEDIUM", "HARD")
+    prior, n_prior, sigma = 22., 0, 1.2
+    same, pooled = [], []
+    if allowed and not pit_loss.empty:
+        # El status ESTIMATED usa también vueltas posteriores a la salida.
+        # Por eso se excluye toda la carrera actual antes de consultar cualquier valor.
+        g = pit_loss.loc[pit_loss.session_key.isin(allowed)]
+        g = g.loc[g.season.le(season) & g.track_state.eq("GREEN") & g.rain.eq("DRY")
+                  & g.from_compound.isin(dry) & g.to_compound.isin(dry)]
+        if g.duplicated(["session_key", "driver_number", "lap_number"]).any():
+            raise ValueError("Parada duplicada en la referencia de boxes")
+        normal = g.stop_duration_s.between(1., 8.)
+        # El coste de una sanción conocida se incorpora aparte del servicio ordinario.
+        losses = g.loc[g.status.eq("ESTIMATED") & g.net_loss_s.between(10., 40.)
+                       & (normal | g.stop_duration_s.isna())]
+        for key, group in losses.groupby("session_key"):
+            if len(group) < 4:
+                continue
+            point = (int(key), len(group), float(group.net_loss_s.median()))
+            pooled.append(point)
+            if circuit and group.gp_slug.eq(circuit).all():
+                same.append(point)
+        # Solo varía el tiempo detenido. El ritmo de entrada y salida se simula por separado.
+        service = g.loc[normal].sort_values(["session_key", "driver_number", "lap_number"])
+        if not service.empty:
+            groups = service.groupby("session_key").stop_duration_s
+            resid = (service.stop_duration_s - groups.transform("median"))[groups.transform("size").ge(5)]
+            resid = resid.clip(-2., 2.).to_numpy(dtype=float)
+            if len(resid):
+                variance = (20*1.2**2 + float(np.sum((resid-resid.mean())**2))) / (20+len(resid))
+                sigma = float(np.clip(np.sqrt(variance), .45, 1.2))
+
+    # El histórico independiente de Suzuka contiene las ediciones de 2023 y 2024.
+    if circuit == "japan" and not benchmark.empty:
+        hist = benchmark.loc[benchmark.gp_slug.eq(circuit) & benchmark.season.lt(season)
+                             & benchmark.session_key.isin([9173, 9496])
+                             & ~benchmark.session_key.isin(allowed | {sid})
+                             & benchmark.n_eligible.ge(4) & benchmark.median_net_loss_s.between(10., 40.)]
+        if hist.session_key.duplicated().any():
+            raise ValueError("Referencia histórica de boxes duplicada")
+        same.extend((int(r.session_key), int(r.n_eligible), float(r.median_net_loss_s))
+                    for r in hist.itertuples())
+
+    if same or pooled:
+        points = same or pooled
+        n_prior = sum(n for _, n, _ in points)
+        center = float(np.median([value for _, _, value in points]))
+        # Evitar extrapolar una pista aislada al resto del calendario.
+        prior = center if same else (3*prior + len(points)*center)/(3+len(points))
+
+    visible = pd.Series(list(visible_losses), dtype="float64")
+    visible = visible.loc[visible.between(10., 40.)]
+    if len(visible):
+        prior = (4*prior + len(visible)*float(visible.median()))/(4+len(visible))
+    return dict(pit_s=float(prior), sigma_s=sigma, n_prior=int(n_prior), n_visible=len(visible))
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
+# CELL ********************
+
+"""Escenarios de dos coches. Corte común, parada individual y dos horizontes emparejados."""
+import itertools
+import numpy as np
+import pandas as pd
+
+
+_PW_VERSION="duel-1"
+_PW_HORIZON=8
+
+def _pw_sessions(data):
+    groups=data["laps"].groupby("session_key").gp_slug.first()
+    return data["sessions"].assign(gp_slug=data["sessions"].session_key.map(groups)).sort_values(["start_us","session_key"])
+
+def _pw_race(data,session,history,pit_loss,benchmark):
+    sid=int(session.session_key)
+    laps=data["laps"]
+    g=laps.loc[laps.session_key.eq(sid)].sort_values(["driver_number","lap_number"]).copy()
+    g["known_us"]=_strat_us(g.available_at)
+    g["cross_us"]=g.start_us+(g.lap_duration_s*1e6).round()
+    if g.duplicated(["driver_number","lap_number"]).any():raise ValueError("Vuelta repetida")
+    def subset(name):
+        t=data[name]
+        return t.loc[t.session_key.eq(sid)].copy()
+    subset_data=dict(laps=g,pits=subset("pits"),control=subset("control"),sessions=subset("sessions"))
+    prior=[p for p in history if p["sid"]!=sid and p["end"]<min(session.start_us,_CAL_FREEZE)]
+    return dict(data=subset_data,sid=sid,session=session,prior=prior,traffic=_v3_traffic_fit([p["traffic"] for p in prior]),
+                pit_loss=pit_loss,benchmark=benchmark)
+
+def _pw_archive(r):
+    data=r["data"]
+    g=data["laps"]
+    c=data["control"]
+    end=max([int(r["session"].end_us)]+[int(v) for v in (g.cross_us.max(),g.known_us.max(),
+        c.event_us.max(),_strat_us(c.available_at).max() if len(c) else None) if pd.notna(v)])
+    return dict(sid=r["sid"],end=end,wear=_v3_wear_profile(data,r["sid"]),traffic=_v3_traffic_profile(data,r["sid"]))
+
+def _pw_crossings(rows,lap):
+    g=rows.loc[rows.lap_number.eq(lap)&rows.start_us.gt(0)&rows.lap_duration_s.gt(0)&rows.known_us.gt(0)]
+    return {int(x.driver_number):x for x in g.itertuples()}
+
+def _pw_next(compound):
+    return "MEDIUM" if compound=="HARD" else "HARD"
+
+def _pw_prefix(r,decision,a,b,ca,cb):
+    """Los compuestos y la vuelta se declaran como hipótesis. Ningún dato de la vuelta de entrada es necesario."""
+    if a==b or decision<1 or ca not in _STRAT_TYRES or cb not in _STRAT_TYRES:
+        return None,"invalid_plan"
+    data=r["data"]
+    g=data["laps"]
+    sid=r["sid"]
+    pair=_pw_crossings(g,decision)
+    if not {a,b}.issubset(pair):return None,"missing_clock"
+    x,y=pair[a],pair[b]
+    if x.team==y.team:return None,"same_team"
+    if x.cross_us==y.cross_us:return None,"tied_clock"
+    cut=int(max(x.cross_us,y.cross_us,x.known_us,y.known_us))
+    if cut-min(x.cross_us,y.cross_us)>30000000:return None,"stale_clock"
+    if any(pd.isna(v.rainfall) or v.rainfall or v.compound not in _STRAT_TYRES for v in (x,y)):
+        return None,"wet_or_unknown"
+    if any(pd.isna(v.neutralized_at_start) or v.neutralized_at_start for v in (x,y)):
+        return None,"neutralized"
+    # La marca de PitEvent puede publicarse después del cruce. El ritmo se congela en el cruce.
+    # A los 30 s solo se comprueba que ambos coches sigan disponibles para tomar la decisión.
+    confirm=cut+30000000
+    notices=data["pits"]
+    if not notices.empty:
+        seen=_strat_us(notices.available_at)
+        recent=notices.loc[(seen>0)&(seen<=confirm)&notices.event_us.between(1,confirm)
+                           &notices.driver_number.isin((a,b))&notices.lap_number.ge(decision)]
+        if len(recent):return None,"already_in_pit"
+    guard=_cal_known(data["control"],confirm)
+    if len(guard.loc[guard.message.isin(["SAFETY CAR DEPLOYED","VSC DEPLOYED","VIRTUAL SAFETY CAR DEPLOYED",
+               "RED FLAG - RACE SUSPENDED","CHEQUERED FLAG"]) & (guard.event_us.gt(cut)|(_strat_us(guard.available_at)>cut))]):
+        return None,"control_at_confirmation"
+    if _cal_messages(guard)[0]!="green":return None,"neutralized"
+    known=_cal_known(data["control"],cut)
+    flag,penalties=_cal_messages(known)
+    if flag!="green":return None,"active_"+flag
+    visible=g.loc[g.known_us.between(1,cut)&g.start_us.gt(0)&g.cross_us.le(cut)&g.lap_duration_s.gt(0)
+                  &g.lap_number.le(decision)]
+    stops=data["pits"]
+    if not stops.empty:
+        stamp=_strat_us(stops.available_at)
+        stops=stops[(stamp>0)&(stamp<=cut)&stops.event_us.between(1,cut)]
+    pit_laps={} if stops.empty else stops.groupby("driver_number").lap_number.apply(set).to_dict()
+    field={}
+    for n in (a,b):
+        h=visible.loc[visible.driver_number.eq(n)]
+        if h.empty or int(h.lap_number.iloc[-1])!=decision:return None,"missing_clock"
+        # Nunca usar pace_ok, el resultado final o la marca futura de entrada en boxes.
+        if not h.compound.isin(_STRAT_TYRES).all():return None,"wet_history"
+        state,_=_strat_state(h,pit_laps.get(n,()),calibrated=True,decision=decision)
+        if state is None:return None,"insufficient_pace"
+        if state["pending"]:return None,"already_in_pit"
+        state["penalty_s"]=float(penalties.get(n,0))
+        field[n]=state
+    # Solo pérdidas cuyo par entrada/salida y tres cruces previos son visibles.
+    losses=[]
+    for n,ps in pit_laps.items():
+        available=visible.loc[visible.driver_number.eq(n)]
+        for stop in ps:
+            v=available[available.lap_number.between(stop-3,stop)]
+            out=available[available.lap_number.eq(stop+1)]
+            if len(v)!=4 or len(out)!=1 or any(k in ps for k in range(stop-4,stop)):continue
+            if not (v.neutralized_at_start.eq(False).all() and v.rainfall.eq(False).all()
+                    and out.neutralized_at_start.eq(False).all() and out.rainfall.eq(False).all()):continue
+            losses.append(float(v.lap_duration_s.iloc[-1]+out.lap_duration_s.iloc[0]-2*v.lap_duration_s.iloc[:3].median()))
+    ids=[p["sid"] for p in r["prior"]]
+    service=_pw_service(r["pit_loss"],r["benchmark"],r["session"],ids,losses)
+    ctx=dict(session_key=sid,decision=decision,cut=cut,field=field)
+    wear=_v3_wear_fit([p["wear"] for p in r["prior"]],data,sid,ctx)
+    ctx=_v3_wear_apply(data,sid,ctx,wear)
+    exposure=_v3_traffic_current(data,sid,ctx)
+    ctx.update(a=a,b=b,ca=ca,cb=cb,service=service,exposure=exposure,
+               cost=r["traffic"]["cost_s"],gap=float(x.cross_us-y.cross_us)/1e6)
+    # Proyectar sólo el tráfico local ya cronometrado. Mantener la marcha de terceros sin inventar paradas.
+    pool=visible.loc[~visible.driver_number.isin([a,b])&visible.lap_number.ge(decision-5)
+                     &visible.neutralized_at_start.eq(False)&visible.rainfall.eq(False)]
+    others=[]
+    typical=np.median([v["pace"] for v in ctx["field"].values()])
+    for n,h in pool.groupby("driver_number"):
+        z=h.iloc[-1]
+        samples=h.loc[h.lap_duration_s.between(.90*typical,1.10*typical),"lap_duration_s"]
+        if len(samples)>=3 and z.lap_number>=decision-1 and z.lap_number not in pit_laps.get(n,()):
+            pace=float(samples.median())
+            others.append(((z.cross_us-cut)/1e6+(decision-z.lap_number)*pace,pace))
+    ctx["nearby"]=others
+    ctx["meta"]=dict(case_id=f"{sid}-{decision}-{a}-{b}-{ca[0]}{cb[0]}",session_key=sid,
+        season=int(r["session"].season),race_id=int(r["session"].race_id),gp_slug=str(x.gp_slug),
+        cut_lap=decision,cutoff_us=cut,decision_us=confirm,driver_a=a,driver_b=b,code_a=str(x.driver_code),code_b=str(y.driver_code),
+        name_a=str(x.driver_name),name_b=str(y.driver_name),from_a=x.compound,from_b=y.compound,to_a=ca,to_b=cb,
+        age_a=field[a]["age"],age_b=field[b]["age"],initial_gap_s=ctx["gap"],history_count=len(ids),
+        penalty_a_s=field[a]["penalty_s"],penalty_b_s=field[b]["penalty_s"],
+        traffic_cost_s=ctx["cost"],nearby_count=len(others),draws=_STRAT_DRAWS,seed=_STRAT_SEED,
+        model_version=_PW_VERSION,**service)
+    return ctx,"ok"
+
+def _pw_paths(ctx,n,compound):
+    """Las siete decisiones comparten la misma ejecución de parada y los mismos errores de ritmo."""
+    state=ctx["field"][n]
+    rng=np.random.default_rng([_STRAT_SEED,ctx["session_key"],ctx["decision"],n,4])
+    laps=np.arange(1,_PW_HORIZON+1)[None,:]
+    stops=np.arange(1,_PW_HORIZON)[:,None]
+    current=state["tyres"][state["compound"]]
+    new=state["tyres"][compound]
+    before=laps<=stops
+    offset=np.where(before,current[0],new[0])
+    drift=np.where(before,current[1]*(state["age"]+laps-1),new[1]*(laps-stops-1))
+    sigma=state["sigma"]
+    m=_STRAT_DRAWS
+    base=(state["pace"]+rng.normal(0,max(.18,sigma*.55),(m,1))+state["fuel"]*laps
+          +rng.normal(0,sigma,(m,_PW_HORIZON)))
+    life=np.clip(rng.normal(1.,.18,(m,1,1)),.4,1.8)
+    service=ctx["service"]
+    loss=np.maximum(0.,service["pit_s"]+rng.normal(0,service["sigma_s"],(m,1,1)))+state["penalty_s"]
+    # PitLoss ya contiene la entrada, el servicio, la salida y el calentamiento medio.
+    loss_shape=.12*(laps==stops)+.88*(laps==stops+1)
+    duration=base[:,None,:]+offset+life*drift+loss*loss_shape
+    return (state["cross"]-ctx["cut"])/1e6+duration.cumsum(axis=2)
+
+def _pw_grid(ctx):
+    n,m=ctx["a"],ctx["b"]
+    a=_pw_paths(ctx,n,ctx["ca"])
+    b=_pw_paths(ctx,m,ctx["cb"])
+    g=a[:,:,None,:]-b[:,None,:,:]
+    if ctx["cost"]>0:
+        delta_a=np.zeros(g.shape[:3])
+        delta_b=np.zeros_like(delta_a)
+        for step in range(1,_PW_HORIZON):
+            prev=g[:,:,:,step-1]
+            block_a=(prev>0)&(prev<=1.5)
+            block_b=(prev<0)&(prev>=-1.5)
+            # Aproximación local. El rival y los terceros pueden bloquear la misma vuelta una sola vez.
+            if ctx["nearby"]:
+                pool=np.sort([t+step*pace for t,pace in ctx["nearby"]])
+                for block,times in ((block_a,a[:,:,None,step-1]+delta_a),(block_b,b[:,None,:,step-1]+delta_b)):
+                    ix=np.searchsorted(pool,times,side="left")-1
+                    block|=(ix>=0)&(times-pool[ix]<=1.5)
+            delta_a+=ctx["cost"]*(block_a-ctx["exposure"][n])
+            delta_b+=ctx["cost"]*(block_b-ctx["exposure"][m])
+            g[:,:,:,step]+=delta_a-delta_b
+    return g
+
+def _pw_simulate(ctx):
+    grid=_pw_grid(ctx)
+    k=ctx["decision"]
+    last=grid[:,:,:,-1]
+    ii,jj=np.indices(last.shape[1:])
+    spot=np.maximum(ii,jj)+1
+    post=grid[:,ii,jj,spot]
+    matched=last[:,np.arange(7),np.arange(7)]
+    gain_a=matched[:,None,:]-last
+    gain_b=last-matched[:,:,None]
+    def stats(arr):
+        lo,hi=np.quantile(arr,[.05,.95],axis=0,method="inverted_cdf")
+        return arr.mean(axis=0),lo,hi
+    result={}
+    for key,arr in (("exit",post),("fixed",last),("gain_a",gain_a),("gain_b",gain_b)):
+        for label,v in zip(("mean","p05","p95"),stats(arr)):result[key+"_"+label+"_s"]=v
+    for key,arr in (("exit",post),("fixed",last)):
+        result[key+"_p_a"]=np.mean(arr<0,axis=0)+.5*np.mean(arr==0,axis=0)
+    result["p_gain_a"]=np.mean(gain_a>0,axis=0)
+    result["p_gain_b"]=np.mean(gain_b>0,axis=0)
+    for j,v in enumerate(grid.mean(axis=0).transpose(2,0,1)):result["gap_"+str(j+1)+"_s"]=v
+    return [dict(case_id=ctx["meta"]["case_id"],stop_a=k+i+1,stop_b=k+j+1,
+             exit_lap=k+max(i,j)+2,fixed_lap=k+8,
+             tactic="COVER" if i==j else ("UNDERCUT" if ((i<j)==(ctx["gap"]>0)) else "OVERCUT"),
+             **{col:float(z[i,j]) for col,z in result.items()}) for i in range(7) for j in range(7)]
+
+def simulate_pit_window(data,pit_loss,benchmark,session_key,driver_a,driver_b,cut_lap=18,compound_a=None,compound_b=None):
+    """API para un duelo declarado. No usa PitDuel, vueltas de salida, etiquetas ni planes del futuro."""
+    history=[]
+    for session in _pw_sessions(data).itertuples():
+        if session.session_key!=session_key:
+            if session.start_us<_CAL_FREEZE and session.end_us<_CAL_FREEZE:
+                history.append(_pw_archive(_pw_race(data,session,[],pit_loss,benchmark)))
+            continue
+        r=_pw_race(data,session,history,pit_loss,benchmark)
+        cars=_pw_crossings(r["data"]["laps"],cut_lap)
+        if not {driver_a,driver_b}.issubset(cars):raise ValueError("missing_clock")
+        ca=compound_a or _pw_next(cars[driver_a].compound)
+        cb=compound_b or _pw_next(cars[driver_b].compound)
+        ctx,why=_pw_prefix(r,cut_lap,driver_a,driver_b,ca,cb)
+        if ctx is None:raise ValueError(why)
+        return dict(ctx["meta"]),pd.DataFrame(_pw_simulate(ctx))
+    raise ValueError("unknown_session")
+
+def _pw_metrics(scores):
+    g=scores.loc[scores.status.eq("scored")]
+    groups=[("all",g),("undercut",g[g.tactic=="UNDERCUT"]),("overcut",g[g.tactic=="OVERCUT"]),
+            ("early",g[g.period=="early"]),("late",g[g.period=="late"]),("prospective",g[g.period=="prospective"])]
+    output=[]
+    for label,z in groups:
+        if z.empty:continue
+        output.append(dict(cohort=label,n_pairs=len(z),n_gp=z.session_key.nunique(),n_changed=int(z.changed.sum()),
+            correct=int(z.correct.sum()),held_correct=int((~z.changed).sum()),coverage=int(z.covered.sum()),
+            mae_s=float(z.error_s.abs().mean()),hold_mae_s=float(z.actual_gain_s.abs().mean()),
+            bias_s=float(z.error_s.mean()),brier=float(((z.p_change-z.changed.astype(float))**2).mean()),
+            mean_p_change=float(z.p_change.mean()),width_s=float((z.p95_s-z.p05_s).mean())))
+    return pd.DataFrame(output)
+
+def pitwindow_analysis(data,pit_loss,benchmark,duels):
+    cases={}
+    matrices={}
+    evaluations=[]
+    archive=[]
+    for session in _pw_sessions(data).itertuples():
+        sid=int(session.session_key)
+        r=_pw_race(data,session,archive,pit_loss,benchmark)
+        rows=r["data"]["laps"]
+        def register(k,a,b,ca,cb,snapshot):
+            key=f"{sid}-{k}-{a}-{b}-{ca[0]}{cb[0]}"
+            if key not in cases:
+                ctx,why=_pw_prefix(r,k,a,b,ca,cb)
+                if ctx is None:return None,why
+                cases[key]=dict(ctx["meta"],snapshot=bool(snapshot))
+                matrices[key]=_pw_simulate(ctx)
+            return key,"ok"
+        # V18. Elegir las parejas sin abrir los eventos de boxes posteriores ni los objetivos.
+        current=_pw_crossings(rows,18)
+        for x,y in itertools.combinations(current.values(),2):
+            if x.team==y.team or not 0<abs(x.cross_us-y.cross_us)<=3000000:continue
+            if x.cross_us<y.cross_us:x,y=y,x
+            register(18,int(x.driver_number),int(y.driver_number),_pw_next(x.compound),_pw_next(y.compound),True)
+        # Contraste retrospectivo. Usar la vuelta y el compuesto elegidos como hipótesis explícitas.
+        # El atacante A es siempre quien llegó detrás al final de la vuelta de corte.
+        for d in duels.loc[duels.session_key.eq(sid)].sort_values(["early_lap","early_number","late_number"]).itertuples():
+            first,last=int(d.early_lap),int(d.late_lap)
+            k=first-1
+            early,late=int(d.early_number),int(d.late_number)
+            row=dict(session_key=sid,season=int(session.season),gp_slug=str(session.gp_slug),early_number=early,
+                     late_number=late,early_lap=first,late_lap=last,cut_lap=k,exit_lap=last+1,
+                     period="prospective" if session.start_us>=1797552000000000 else ("late" if session.start_us>=_CAL_FREEZE else "early"))
+            evaluations.append(row)
+            origin=_pw_crossings(rows,k)
+            if not {early,late}.issubset(origin):
+                row.update(status="missing_clock")
+                continue
+            initial=(origin[early].cross_us-origin[late].cross_us)/1e6
+            if not 0<abs(initial)<=3:
+                row.update(status="outside_gap")
+                continue
+            if d.same_team:
+                row.update(status="same_team")
+                continue
+            a,b,sa,sb=(early,late,first,last) if initial>0 else (late,early,last,first)
+            def tyre(n,stop):
+                next_lap=rows.loc[rows.driver_number.eq(n)&rows.lap_number.eq(stop+1),"compound"]
+                return str(next_lap.iloc[0]) if len(next_lap)==1 else None
+            ca,cb=tyre(a,sa),tyre(b,sb)
+            if ca not in _STRAT_TYRES or cb not in _STRAT_TYRES:
+                row.update(status="wet_or_unknown")
+                continue
+            key,status=register(k,a,b,ca,cb,False)
+            if key is None:
+                row.update(status=status)
+                continue
+            pred=matrices[key][(sa-k-1)*7+(sb-k-1)]
+            # El resultado se abre después de calcular las 49 celdas.
+            finish=_pw_crossings(rows,last+1)
+            if not {a,b}.issubset(finish):
+                row.update(status="missing_exit")
+                continue
+            gap=(finish[a].cross_us-finish[b].cross_us)/1e6
+            if not gap:
+                row.update(status="tie_exit")
+                continue
+            prob=pred["exit_p_a"]
+            row.update(status="scored",case_id=key,cutoff_us=cases[key]["cutoff_us"],stop_a=sa,stop_b=sb,
+                   tactic=pred["tactic"],actual_gap_s=gap,initial_gap_s=abs(initial),actual_gain_s=abs(initial)-gap,
+                   estimate_s=pred["exit_mean_s"],p05_s=pred["exit_p05_s"],p95_s=pred["exit_p95_s"],
+                   p_change=prob,changed=bool(gap<0),correct=bool((prob>.5)==(gap<0)),
+                   error_s=pred["exit_mean_s"]-gap,covered=bool(pred["exit_p05_s"]<=gap<=pred["exit_p95_s"]))
+        if session.start_us<_CAL_FREEZE:
+            archive.append(_pw_archive(r))
+    windows=pd.DataFrame(cases.values())
+    plans=pd.DataFrame([v for grid in matrices.values() for v in grid])
+    scored=pd.DataFrame(evaluations)
+    for k in ["stop_a","stop_b","cutoff_us"]:scored[k]=scored[k].astype("Int64")
+    for k in ["changed","covered","correct"]:scored[k]=scored[k].astype("boolean")
+    return dict(PitWindow=windows,PitWindowPlan=plans,PitWindowValidation=scored,PitWindowMetrics=_pw_metrics(scored))
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }

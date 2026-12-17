@@ -110,7 +110,7 @@ def ri_config():
 
 # CELL ********************
 
-LAB_VERSION = "ri-2-c7518b2ef846b60f"
+LAB_VERSION = "ri-2-4d5ed3d1d056bdf5"
 
 # METADATA ********************
 
@@ -331,6 +331,22 @@ def lab_analyze(ctx,active,result):
               and candidate["StrategyForecastPlans"].feasible.any(),
               "Revisar proyecciones y tramos de control de carrera")
     tables.update(candidate)
+    lab_budget(ctx)
+    # Las ventanas se crean con el prefijo disponible. PitDuel selecciona el contraste retrospectivo.
+    windows=pitwindow_analysis(data,tables["PitLoss"],tables["StrategyPitBenchmark"],tables["PitDuel"])
+    catalog=windows["PitWindow"]
+    grid=windows["PitWindowPlan"]
+    backtest=windows["PitWindowValidation"]
+    lab_check(catalog.case_id.is_unique and catalog.initial_gap_s.between(0.,3.).all()
+              and set(catalog.case_id)==set(grid.case_id) and grid.groupby("case_id").size().eq(49).all()
+              and not grid.duplicated(["case_id","stop_a","stop_b"]).any()
+              and grid.exit_p_a.between(0.,1.).all() and grid.fixed_p_a.between(0.,1.).all()
+              and grid.exit_lap.eq(grid[["stop_a","stop_b"]].max(axis=1)+1).all()
+              and grid.loc[grid.stop_a.eq(grid.stop_b),["gain_a_mean_s","gain_b_mean_s"]].eq(0).all().all()
+              and len(backtest)==len(tables["PitDuel"])
+              and set(backtest.case_id.dropna()).issubset(catalog.case_id),
+              "Revisar las parejas, escenarios y etiquetas de boxes")
+    tables.update(windows)
     lab_budget(ctx)
     tables.update(predict_analysis(data,tracking=bool(int(tracking))))
     if int(tracking):
