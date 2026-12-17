@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "DataPipeline",
+    "displayName": "Pipe - RI - Intervalos"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "d6bb47ce-d7c2-b314-4010-412b34ea28e5"
+  }
+}

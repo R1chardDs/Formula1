@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "RI_Analitica"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "4f4a44bf-7ccb-b45b-4edc-277050b85c0c"
+  }
+}

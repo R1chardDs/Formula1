@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "Nbook - RI - Replay"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "a5a369b5-651a-8812-4d1b-055ae66ea2c2"
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "a5a369b5-651a-8812-4d1b-055ae66ea2c2",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "mode": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.mode"
+              }
+            },
+            "max_minutes": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.max_minutes"
+              }
+            },
+            "session_key": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.session_key"
+              }
+            },
+            "driver_number": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.driver_number"
+              }
+            },
+            "lap_cut": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.lap_cut"
+              }
+            },
+            "speed": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.speed"
+              }
+            },
+            "replay_key": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.replay_key"
+              }
+            },
+            "command": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.command"
+              }
+            },
+            "delay_ms": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.delay_ms"
+              }
+            }
+          },
+          "sessionTag": "ri_lab_v2"
+        },
+        "policy": {
+          "timeout": "0.00:30:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "RI Replay",
+        "dependsOn": []
+      }
+    ],
+    "parameters": {
+      "mode": {
+        "type": "string",
+        "defaultValue": "preflight"
+      },
+      "max_minutes": {
+        "type": "int",
+        "defaultValue": 15
+      },
+      "session_key": {
+        "type": "int",
+        "defaultValue": 10006
+      },
+      "driver_number": {
+        "type": "int",
+        "defaultValue": 63
+      },
+      "lap_cut": {
+        "type": "int",
+        "defaultValue": 18
+      },
+      "speed": {
+        "type": "int",
+        "defaultValue": 10
+      },
+      "replay_key": {
+        "type": "string",
+        "defaultValue": "suzuka"
+      },
+      "command": {
+        "type": "string",
+        "defaultValue": "start"
+      },
+      "delay_ms": {
+        "type": "int",
+        "defaultValue": 0
+      }
+    }
+  }
+}

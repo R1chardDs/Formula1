@@ -1,0 +1,82 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "b3f059a5-3d89-b0be-4e8d-2d5abc769980",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "mode": {
+              "type": "string",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.mode"
+              }
+            },
+            "max_minutes": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.max_minutes"
+              }
+            },
+            "tracking": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.tracking"
+              }
+            },
+            "max_sessions": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.max_sessions"
+              }
+            },
+            "max_requests": {
+              "type": "int",
+              "value": {
+                "type": "Expression",
+                "value": "@pipeline().parameters.max_requests"
+              }
+            }
+          },
+          "sessionTag": "ri_lab_v2"
+        },
+        "policy": {
+          "timeout": "0.00:30:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "RI Laboratorio",
+        "dependsOn": []
+      }
+    ],
+    "parameters": {
+      "mode": {
+        "type": "string",
+        "defaultValue": "preflight"
+      },
+      "max_minutes": {
+        "type": "int",
+        "defaultValue": 25
+      },
+      "tracking": {
+        "type": "int",
+        "defaultValue": 1
+      },
+      "max_sessions": {
+        "type": "int",
+        "defaultValue": 8
+      },
+      "max_requests": {
+        "type": "int",
+        "defaultValue": 12
+      }
+    }
+  }
+}
