@@ -2531,6 +2531,122 @@ def _pw_service(pit_loss, benchmark, session, history_ids, visible_losses):
 
 # CELL ********************
 
+"""Calibración temporal del ritmo tras la parada y de la dispersión de entrada y salida."""
+import numpy as np
+import pandas as pd
+
+
+def _pc_stops(laps,stops):
+    """Una observación por parada. Comparación de las tres vueltas previas con dos bloques en pista."""
+    clean=laps.loc[laps.rainfall.eq(False)&laps.neutralized_at_start.eq(False)
+                   &laps.caution_during_lap.eq(False)&laps.compound.isin(_STRAT_TYRES)
+                   &laps.lap_duration_s.gt(0)&laps.start_us.gt(0)&laps.tyre_age_at_lap_start.ge(0)
+                   &laps.lap_number.gt(1)&laps.is_pit_in_lap.eq(False)&laps.is_pit_out_lap.eq(False)]
+    lookup={(int(v.driver_number),int(v.lap_number)):v for v in clean.itertuples()}
+    green=laps.loc[laps.rainfall.eq(False)&laps.neutralized_at_start.eq(False)
+                   &laps.caution_during_lap.eq(False)&laps.compound.isin(_STRAT_TYRES)]
+    safe=set(zip(green.driver_number,green.lap_number))
+    samples=[]
+    for r in stops.itertuples():
+        n,k=int(r.driver_number),int(r.lap_number)
+        if (n,k) not in safe or (n,k+1) not in safe:continue
+        pre=[lookup.get((n,k-d)) for d in (3,2,1)]
+        if any(z is None for z in pre) or len({z.stint_number for z in pre})!=1:continue
+        speed=float(np.median([z.lap_duration_s for z in pre]))
+        scale=np.clip(speed/95.,.65,1.35)
+        def residual(z):
+            base,slope=_STRAT_TYRES[z.compound]
+            return (z.lap_duration_s-_STRAT_FUEL*scale**2*(z.lap_number-k)
+                    -.25*base*scale-(.75*.022+.25*slope)*scale**2*z.tyre_age_at_lap_start)
+        center=np.median([residual(z) for z in pre])
+        gains=[]
+        seq=None
+        for j in range(2,8):
+            z=lookup.get((n,k+j))
+            if z is None or z.stint_number==pre[-1].stint_number or not .9*speed<=z.lap_duration_s<=1.1*speed:break
+            if j==2:seq=z.stint_number
+            if seq!=z.stint_number:break
+            gains.append(center-residual(z))
+        if len(gains)<3:continue
+        samples.append((np.median(gains[:3]),np.median(gains[3:]) if len(gains)==6 else np.nan,
+                        pre[-1].track_temperature_c))
+    return pd.DataFrame(samples,columns=["fresh","tail","temp"])
+
+def _pc_profiles(data,loss,latest=_CAL_FREEZE):
+    """Los límites se aplican al perfil completo de cada GP, nunca por número de sesión."""
+    profiles=[]
+    for session in data["sessions"].sort_values(["start_us","session_key"]).itertuples():
+        if not 0<session.end_us<min(latest,_CAL_FREEZE):continue
+        sid=int(session.session_key)
+        laps,pits,control=[data[k].loc[data[k].session_key.eq(sid)] for k in ("laps","pits","control")]
+        if laps.empty or pits.empty:continue
+        stamp=[int(session.end_us)]
+        for t in (laps,pits,control):
+            if len(t):
+                known=_strat_us(t.available_at)
+                if (known<=0).any():
+                    stamp.append(_CAL_FREEZE)
+                    break
+                stamp.append(int(known.max()))
+                if t.event_us.notna().any():stamp.append(int(t.event_us.max()))
+        crosses=laps.start_us+(laps.lap_duration_s*1e6).round()
+        if not crosses.notna().any():continue
+        end=max(stamp+[int(crosses.max())])
+        if end>=min(latest,_CAL_FREEZE):continue
+        z=_pc_stops(laps,pits)
+        h=loss.loc[loss.session_key.eq(sid)&loss.status.eq("ESTIMATED")&loss.net_loss_s.between(10,40)
+                   &loss.track_state.eq("GREEN")&loss.rain.eq("DRY")&loss.from_compound.isin(_STRAT_TYRES)
+                   &loss.to_compound.isin(_STRAT_TYRES),"net_loss_s"]
+        if len(z)<4 and len(h)<4:continue
+        profiles.append(dict(sid=sid,end=end,n=len(z),n_loss=len(h),
+            fresh=float(z.fresh.median()) if len(z)>=4 else np.nan,
+            tail=float(z["tail"].median()) if z["tail"].count()>=4 else np.nan,
+            temp=float(z.temp.median()) if z.temp.count()>=4 else np.nan,
+            spread=1.4826*float((h-h.median()).abs().median()) if len(h)>=4 else np.nan))
+    return profiles
+
+def _pc_fit(profiles,session,ctx,temp):
+    """Regularizar la banda térmica hacia la mediana de todos los GP admisibles."""
+    end=min(int(session.start_us),int(ctx["cut"]),_CAL_FREEZE)
+    h=[v for v in profiles if v["sid"]!=ctx["session_key"] and 0<v["end"]<end]
+    if len(set(v["sid"] for v in h))!=len(h):raise ValueError("Perfil duplicado")
+    def band(v):
+        return np.isfinite(temp) and np.isfinite(v["temp"]) and (v["temp"]>=40)==(temp>=40)
+    def boost(key):
+        rows=[v for v in h if np.isfinite(v[key])]
+        if not rows:return 0.
+        total=float(np.median([v[key] for v in rows]))
+        same=[v[key] for v in rows if band(v)]
+        # Una observación por GP. Con muestra reducida, tres GP equivalentes al nivel global.
+        local=float(np.median(same)) if same else total
+        return float(np.clip((len(same)*local+3*total)/(len(same)+3),0.,2.))
+    first=boost("fresh")
+    tail=min(first,boost("tail"))
+    spreads=[v["spread"] for v in h if np.isfinite(v["spread"])]
+    base=float(ctx["service"]["sigma_s"])
+    # Sustituir la dispersión del servicio por la de toda la transición. Nunca sumarlas.
+    scale=base if not spreads else float(np.clip((np.median(spreads)*len(spreads)+3*base)/(len(spreads)+3),base,2.5))
+    return dict(case_id=ctx["meta"]["case_id"],model_version="duel-2",
+        training_limit_us=end,latest_train_us=max([v["end"] for v in h]+[0]),
+        training_sessions=",".join(str(v["sid"]) for v in h) or "none",n_gp=len(h),
+        n_stops=sum(v["n"] for v in h if np.isfinite(v["fresh"])),
+        n_band=sum(int(band(v)) for v in h if np.isfinite(v["fresh"])),n_spread=len(spreads),
+        track_c=temp,fresh_s=first,tail_s=tail,transition_sigma_s=scale)
+
+def _pc_offsets(fit):
+    """Solo vueltas lanzadas. La vuelta de salida ya está incluida en la pérdida de boxes."""
+    age=np.arange(1,9)[None,:]-np.arange(1,8)[:,None]-1
+    return fit["fresh_s"]*np.clip(age,0,3)+fit["tail_s"]*np.clip(age-3,0,3)
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
+# CELL ********************
+
 """Escenarios de dos coches. Corte común, parada individual y dos horizontes emparejados."""
 import itertools
 import numpy as np
@@ -2691,10 +2807,16 @@ def _pw_paths(ctx,n,compound):
     duration=base[:,None,:]+offset+life*drift+loss*loss_shape
     return (state["cross"]-ctx["cut"])/1e6+duration.cumsum(axis=2)
 
-def _pw_grid(ctx):
+def _pw_grid(ctx,fit=None):
     n,m=ctx["a"],ctx["b"]
+    if fit is not None:
+        ctx=dict(ctx,service=dict(ctx["service"],sigma_s=fit["transition_sigma_s"]))
     a=_pw_paths(ctx,n,ctx["ca"])
     b=_pw_paths(ctx,m,ctx["cb"])
+    if fit is not None:
+        offsets=_pc_offsets(fit)
+        a-=offsets
+        b-=offsets
     g=a[:,:,None,:]-b[:,None,:,:]
     if ctx["cost"]>0:
         delta_a=np.zeros(g.shape[:3])
@@ -2714,8 +2836,8 @@ def _pw_grid(ctx):
             g[:,:,:,step]+=delta_a-delta_b
     return g
 
-def _pw_simulate(ctx):
-    grid=_pw_grid(ctx)
+def _pw_simulate(ctx,fit=None):
+    grid=_pw_grid(ctx,fit)
     k=ctx["decision"]
     last=grid[:,:,:,-1]
     ii,jj=np.indices(last.shape[1:])
@@ -2740,7 +2862,7 @@ def _pw_simulate(ctx):
              tactic="COVER" if i==j else ("UNDERCUT" if ((i<j)==(ctx["gap"]>0)) else "OVERCUT"),
              **{col:float(z[i,j]) for col,z in result.items()}) for i in range(7) for j in range(7)]
 
-def simulate_pit_window(data,pit_loss,benchmark,session_key,driver_a,driver_b,cut_lap=18,compound_a=None,compound_b=None):
+def simulate_pit_window(data,pit_loss,benchmark,session_key,driver_a,driver_b,cut_lap=18,compound_a=None,compound_b=None,version="duel-1"):
     """API para un duelo declarado. No usa PitDuel, vueltas de salida, etiquetas ni planes del futuro."""
     history=[]
     for session in _pw_sessions(data).itertuples():
@@ -2755,6 +2877,10 @@ def simulate_pit_window(data,pit_loss,benchmark,session_key,driver_a,driver_b,cu
         cb=compound_b or _pw_next(cars[driver_b].compound)
         ctx,why=_pw_prefix(r,cut_lap,driver_a,driver_b,ca,cb)
         if ctx is None:raise ValueError(why)
+        if version=="duel-2":
+            fit=_pw_calibration(ctx,r,_pc_profiles(data,pit_loss,session.start_us))
+            return {**ctx["meta"],**fit},pd.DataFrame(_pw_simulate(ctx,fit))
+        if version!="duel-1":raise ValueError("unknown_version")
         return dict(ctx["meta"]),pd.DataFrame(_pw_simulate(ctx))
     raise ValueError("unknown_session")
 
@@ -2772,7 +2898,16 @@ def _pw_metrics(scores):
             mean_p_change=float(z.p_change.mean()),width_s=float((z.p95_s-z.p05_s).mean())))
     return pd.DataFrame(output)
 
-def pitwindow_analysis(data,pit_loss,benchmark,duels):
+def _pw_calibration(ctx,r,profiles):
+    cars=_pw_crossings(r["data"]["laps"],ctx["decision"])
+    field=[getattr(cars[n],"track_temperature_c",None) for n in (ctx["a"],ctx["b"])]
+    observed=[float(t) for t in field if pd.notna(t)]
+    return _pc_fit(profiles,r["session"],ctx,float(np.mean(observed)) if observed else np.nan)
+
+def pitwindow_analysis(data,pit_loss,benchmark,duels,*,calibrated=False):
+    profiles=_pc_profiles(data,pit_loss) if calibrated else []
+    fits={}
+    alternative={}
     cases={}
     matrices={}
     evaluations=[]
@@ -2788,6 +2923,9 @@ def pitwindow_analysis(data,pit_loss,benchmark,duels):
                 if ctx is None:return None,why
                 cases[key]=dict(ctx["meta"],snapshot=bool(snapshot))
                 matrices[key]=_pw_simulate(ctx)
+                if calibrated:
+                    fits[key]=_pw_calibration(ctx,r,profiles)
+                    alternative[key]=_pw_simulate(ctx,fits[key])
             return key,"ok"
         # V18. Elegir las parejas sin abrir los eventos de boxes posteriores ni los objetivos.
         current=_pw_crossings(rows,18)
@@ -2851,7 +2989,21 @@ def pitwindow_analysis(data,pit_loss,benchmark,duels):
     scored=pd.DataFrame(evaluations)
     for k in ["stop_a","stop_b","cutoff_us"]:scored[k]=scored[k].astype("Int64")
     for k in ["changed","covered","correct"]:scored[k]=scored[k].astype("boolean")
-    return dict(PitWindow=windows,PitWindowPlan=plans,PitWindowValidation=scored,PitWindowMetrics=_pw_metrics(scored))
+    result=dict(PitWindow=windows,PitWindowPlan=plans,PitWindowValidation=scored,PitWindowMetrics=_pw_metrics(scored))
+    if calibrated:
+        other=pd.DataFrame([v for grid in alternative.values() for v in grid])
+        comp=scored.loc[scored.status.eq("scored")].copy()
+        selected=other.set_index(["case_id","stop_a","stop_b"])
+        key=pd.MultiIndex.from_frame(comp[["case_id","stop_a","stop_b"]])
+        matched=selected.loc[key]
+        for dest,src in (("estimate_s","exit_mean_s"),("p_change","exit_p_a"),("p05_s","exit_p05_s"),("p95_s","exit_p95_s")):
+            comp[dest]=matched[src].to_numpy()
+        comp["error_s"]=comp.estimate_s-comp.actual_gap_s
+        comp["correct"]=comp.p_change.gt(.5).eq(comp.changed)
+        comp["covered"]=comp.actual_gap_s.between(comp.p05_s,comp.p95_s)
+        result.update(PitWindowFit=pd.DataFrame(fits.values()),PitWindowPlanV2=other,
+                      PitWindowScoreV2=comp.reset_index(drop=True),PitWindowMetricsV2=_pw_metrics(comp))
+    return result
 
 # METADATA ********************
 

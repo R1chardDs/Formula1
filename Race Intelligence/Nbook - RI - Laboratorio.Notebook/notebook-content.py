@@ -110,7 +110,7 @@ def ri_config():
 
 # CELL ********************
 
-LAB_VERSION = "ri-2-4d5ed3d1d056bdf5"
+LAB_VERSION = "ri-2-a3aeb656f59929b1"
 
 # METADATA ********************
 
@@ -333,7 +333,7 @@ def lab_analyze(ctx,active,result):
     tables.update(candidate)
     lab_budget(ctx)
     # Las ventanas se crean con el prefijo disponible. PitDuel selecciona el contraste retrospectivo.
-    windows=pitwindow_analysis(data,tables["PitLoss"],tables["StrategyPitBenchmark"],tables["PitDuel"])
+    windows=pitwindow_analysis(data,tables["PitLoss"],tables["StrategyPitBenchmark"],tables["PitDuel"],calibrated=True)
     catalog=windows["PitWindow"]
     grid=windows["PitWindowPlan"]
     backtest=windows["PitWindowValidation"]
@@ -346,6 +346,17 @@ def lab_analyze(ctx,active,result):
               and len(backtest)==len(tables["PitDuel"])
               and set(backtest.case_id.dropna()).issubset(catalog.case_id),
               "Revisar las parejas, escenarios y etiquetas de boxes")
+    v2=windows["PitWindowPlanV2"]
+    fit=windows["PitWindowFit"]
+    scored=windows["PitWindowScoreV2"]
+    keys=["case_id","stop_a","stop_b","fixed_lap","exit_lap","tactic"]
+    lab_check(set(fit.case_id)==set(catalog.case_id) and fit.case_id.is_unique
+              and fit.latest_train_us.lt(fit.training_limit_us).all() and fit.training_limit_us.le(_CAL_FREEZE).all()
+              and fit.fresh_s.between(0.,2.).all() and fit.tail_s.between(0.,fit.fresh_s).all()
+              and grid[keys].equals(v2[keys]) and v2.exit_p_a.between(0,1).all() and v2.fixed_p_a.between(0,1).all()
+              and v2.loc[v2.stop_a.eq(v2.stop_b),["gain_a_mean_s","gain_b_mean_s"]].eq(0).all().all()
+              and scored.case_id.is_unique and set(scored.case_id)==set(backtest.loc[backtest.status.eq("scored"),"case_id"]),
+              "Revisar calibración de paradas y corte de entrenamiento")
     tables.update(windows)
     lab_budget(ctx)
     tables.update(predict_analysis(data,tracking=bool(int(tracking))))
