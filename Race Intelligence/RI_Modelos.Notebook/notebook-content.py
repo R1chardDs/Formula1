@@ -891,7 +891,7 @@ def _strat_restriction(ctx, plan):
     return "conditional_inventory"
 
 
-def _strat_state(history, stops):
+def _strat_state(history, stops, calibrated=False, decision=_STRAT_CUT):
     """Solo vueltas disponibles y entradas de boxes comunicadas antes del corte."""
     last = history.iloc[-1]
     known = set(history.compound)
@@ -913,29 +913,45 @@ def _strat_state(history, stops):
             excess = float(pair.lap_duration_s.sum() - 2*before.median())
             if 10 <= excess <= 40:
                 losses.append(excess)
+    if calibrated and decision>18:
+        # Una vuelta que empezó en verde puede haber terminado bajo SC.
+        # No mezclar la entrada en neutralización con el ritmo normal al actualizar.
+        typical = running.lap_duration_s.median()
+        running = running.loc[running.lap_duration_s.between(.90*typical, 1.10*typical)]
     recent = running.dropna(subset=["tyre_age_at_lap_start"]).tail(6)
     if len(recent) < 3:
         return None, losses
     # Trasladar el ritmo observado a la V18 y a una goma media de edad cero.
-    adjusted = np.array([r.lap_duration_s - _STRAT_FUEL*(r.lap_number-_STRAT_CUT)
+    adjusted = np.array([r.lap_duration_s - _STRAT_FUEL*(r.lap_number-decision)
                          - _STRAT_TYRES[r.compound][0] - _STRAT_TYRES[r.compound][1]*r.tyre_age_at_lap_start
                          for r in recent.itertuples()])
+    if calibrated:
+        scale = float(np.clip(recent.lap_duration_s.median()/95., .65, 1.35))
+        fuel = _STRAT_FUEL * scale**2
+        tyres = {key: (.25*base*scale, (.75*.022 + .25*slope)*scale**2)
+                 for key,(base,slope) in _STRAT_TYRES.items()}
+        adjusted = np.array([r.lap_duration_s - fuel*(r.lap_number-decision)
+                             - tyres[r.compound][0] - tyres[r.compound][1]*r.tyre_age_at_lap_start
+                             for r in recent.itertuples()])
     center = float(np.median(adjusted))
     sigma = float(np.clip(1.4826*np.median(np.abs(adjusted-center)), .25, .9))
-    return dict(lap=int(last.lap_number), cross=int(last.cross_us), pace=center, sigma=sigma,
+    result = dict(lap=int(last.lap_number), cross=int(last.cross_us), pace=center, sigma=sigma,
                 age=int(last.tyre_age_at_lap_start)+1, compound=last.compound, used=known,
-                pending=int(last.lap_number) in stop_laps), losses
+                pending=int(last.lap_number) in stop_laps)
+    if calibrated:
+        result.update(tyres=tyres, fuel=fuel)
+    return result, losses
 
 
-def _strat_context(laps, pits, sid):
-    year, race, distance, prior = _STRAT_EVENTS[sid]
+def _strat_context(laps, pits, sid, *, event=None, calibrated=False, decision=_STRAT_CUT):
+    year, race, distance, prior = event if event is not None else _STRAT_EVENTS[sid]
     # end_us puede haber sido recortado por el inicio de la siguiente vuelta.
     # Se usa el cruce reconstruido y se exige además disponibilidad de la vuelta.
     fields = ["driver_number", "lap_number", "available_at", "start_us", "lap_duration_s",
               "compound", "stint_number", "tyre_age_at_lap_start", "neutralized_at_start", "rainfall"]
     rows = laps.loc[(laps.session_key == sid) & (laps.season == year) & (laps.race_id == race), fields].copy()
     rows["known_us"] = _strat_us(rows.available_at)
-    stamp = rows.loc[(rows.driver_number == _STRAT_TARGET) & (rows.lap_number == _STRAT_CUT), "known_us"]
+    stamp = rows.loc[(rows.driver_number == _STRAT_TARGET) & (rows.lap_number == decision), "known_us"]
     if len(stamp) != 1 or stamp.iloc[0] <= 0:
         return None, "missing_decision_clock"
     cut = int(stamp.iloc[0])
@@ -953,11 +969,11 @@ def _strat_context(laps, pits, sid):
         pit_laps = p.groupby("driver_number").lap_number.apply(set).to_dict()
     field, losses = {}, []
     for n, h in visible.groupby("driver_number"):
-        state, observed = _strat_state(h, pit_laps.get(n, ()))
+        state, observed = _strat_state(h, pit_laps.get(n, ()), calibrated, decision)
         losses.extend(observed)
-        if state is not None and state["lap"] >= _STRAT_CUT-1:
+        if state is not None and state["lap"] >= decision-1:
             field[int(n)] = state
-    if _STRAT_TARGET not in field or _STRAT_RIVAL not in field or field[_STRAT_TARGET]["lap"] != _STRAT_CUT:
+    if _STRAT_TARGET not in field or _STRAT_RIVAL not in field or field[_STRAT_TARGET]["lap"] != decision:
         return None, "incomplete_duel_state"
     if field[_STRAT_TARGET]["pending"]:
         return None, "decision_already_taken"
@@ -972,7 +988,7 @@ def _strat_context(laps, pits, sid):
     gap = (shared[_STRAT_TARGET]-shared[_STRAT_RIVAL])/1e6
     # Prior de cuatro observaciones. El exceso in/out ya incluye paso y calentamiento.
     pit_loss = (4*prior + sum(losses))/(4+len(losses))
-    return dict(session_key=sid, field=field, cut=cut, gap=float(gap), gap_lap=int(shared.name),
+    return dict(session_key=sid, field=field, decision=decision, cut=cut, gap=float(gap), gap_lap=int(shared.name),
                 distance=distance, pit_loss=pit_loss, pit_pairs=len(losses)), "ok"
 
 
@@ -993,8 +1009,15 @@ def _strat_world(ctx, scenario):
     # Un mismo mundo (y un mismo incidente) para todos los pilotos y todas las decisiones.
     incident = rng.integers(19, 28, n)
     enabled = rng.random(n) < (.35 if scenario == "vsc" else 0.)
-    return dict(scenario=scenario, incident=np.where(enabled, incident, 1000),
+    world = dict(scenario=scenario, incident=np.where(enabled, incident, 1000),
                 trend=rng.normal(_STRAT_FUEL, .012, n), track=rng.normal(0, .12, n))
+    if "risk" in ctx:
+        world.update(ctx["risk"])
+        # El escenario VSC ya introduce su propia perturbación de estrés.
+        if scenario == "vsc":
+            world["delay"] = np.zeros_like(world["delay"])
+        world["track"] = world["track"] * (world["track_sd"]/.12)
+    return world
 
 
 def _strat_path(ctx, world, n, plan):
@@ -1008,24 +1031,32 @@ def _strat_path(ctx, world, n, plan):
         mask = laps > lap
         compound[mask] = next_compound
         age[mask] = laps[mask]-lap-1 + (2 if next_compound == "SOFT" else 0)
-    effects = np.array([_STRAT_TYRES[c] for c in compound])
+    effects = np.array([state.get("tyres", _STRAT_TYRES)[c] for c in compound])
     drift = effects[:, 1]*age
     if world["scenario"] == "degradation":
         drift *= np.where(compound == "HARD", 1.6, 1.2)
     sigma = state["sigma"]
     pace = (state["pace"] + world["track"] + rng.normal(0, max(.18, sigma*.55), _STRAT_DRAWS))
     life = np.clip(rng.normal(1., .18, _STRAT_DRAWS), .4, 1.8)
-    duration = (pace[:, None] + world["trend"][:, None]*(laps-_STRAT_CUT)
+    trend = world["trend"] + (state.get("fuel",_STRAT_FUEL)-_STRAT_FUEL)
+    duration = (pace[:, None] + trend[:, None]*(laps-ctx.get("decision",_STRAT_CUT))
                 + effects[:, 0] + life[:, None]*drift
                 + rng.normal(0, sigma, (_STRAT_DRAWS, len(laps))))
     rel = laps-world["incident"][:, None]
     duration[(rel >= 0) & (rel < 3)] += 25.
+    if "delay" in world:
+        # El choque es común a todos los pilotos para cada vuelta de carrera.
+        duration += world["delay"][:,laps]
     # Shock del servicio ligado a la vuelta y al piloto. Evita contar la detención dos veces.
     shocks = rng.normal(0, 1.2, duration.shape)
     for lap, _ in plan:
         out = lap+1-laps[0]
         discount = np.where((lap >= world["incident"]) & (lap < world["incident"]+3), .60, 1.)
+        if "delay" in world:
+            discount = np.minimum(discount, np.where(world["delay"][:,lap] > 0, .60, 1.))
         loss = (ctx["pit_loss"] + shocks[:, out])*discount
+        if lap == plan[0][0] and lap >= laps[0]:
+            loss += state.get("penalty_s",0.)
         if out > 0:
             duration[:, out-1] += .12*loss
         duration[:, out] += .88*loss
@@ -1077,14 +1108,14 @@ def _strat_summary(run):
 
 def _strat_metadata(ctx):
     sid = ctx["session_key"]
-    year, race, distance, _ = _STRAT_EVENTS[sid]
+    year, race, distance, _ = ctx["event"] if "event" in ctx else _STRAT_EVENTS[sid]
     stamp = pd.Timestamp(ctx["cut"], unit="us", tz="UTC")
     return dict(season=year, race_id=race, session_key=sid, driver_number=_STRAT_TARGET,
-                rival_number=_STRAT_RIVAL, decision_lap=_STRAT_CUT, cutoff_us=ctx["cut"],
+                rival_number=_STRAT_RIVAL, decision_lap=ctx.get("decision",_STRAT_CUT), cutoff_us=ctx["cut"],
                 cutoff_utc=stamp.isoformat().replace("+00:00", "Z"), distance_laps=distance,
                 initial_gap_s=ctx["gap"], gap_lap=ctx["gap_lap"], field_size=len(ctx["field"]),
                 pit_loss_s=ctx["pit_loss"], prior_pit_pairs=ctx["pit_pairs"],
-                model_version="strategy-1", seed=_STRAT_SEED, draws=_STRAT_DRAWS)
+                model_version=ctx.get("version","strategy-1"), seed=_STRAT_SEED, draws=_STRAT_DRAWS)
 
 
 def _strat_simulation(ctx):
@@ -1152,7 +1183,11 @@ def _strat_validation(data, ctx):
     world = _strat_world(ctx, "base")
     fixed = {n: _strat_fixed(ctx["field"][n], ctx["distance"]) for n in (_STRAT_TARGET, _STRAT_RIVAL)}
     others = _strat_opponents(ctx, world, fixed[_STRAT_RIVAL])
-    prior = _strat_summary(_strat_run(ctx, world, others, fixed[_STRAT_TARGET]))
+    prior_draws = _strat_run(ctx, world, others, fixed[_STRAT_TARGET])
+    prior = _strat_summary(prior_draws)
+    if ctx.get("audit"):
+        meta.update({"prior_"+k:v for k,v in prior.items() if k not in ("mean_remaining_s","mean_gap_s","p_ahead")})
+        meta["prior_median_s"] = float(np.median(prior_draws[0]))
     meta.update(prior_plan=_strat_label(fixed[_STRAT_TARGET]), prior_rival_plan=_strat_label(fixed[_STRAT_RIVAL]),
                 prior_mean_remaining_s=prior["mean_remaining_s"], prior_mean_gap_s=prior["mean_gap_s"],
                 prior_p_ahead=prior["p_ahead"])
@@ -1160,6 +1195,8 @@ def _strat_validation(data, ctx):
         driver = rows.loc[rows.driver_number == n].sort_values("lap_number")
         last = ctx["field"][n]["lap"]
         tail = driver.loc[driver.lap_number >= last]
+        if ctx.get("window"):
+            tail = tail[tail.lap_number <= ctx["distance"]]
         if tail.lap_number.tolist() != list(range(last, ctx["distance"]+1)):
             return dict(**meta, evaluation_status="incomplete_distance")
         if not tail.compound.isin(_STRAT_TYRES).all():
@@ -1172,23 +1209,27 @@ def _strat_validation(data, ctx):
     others[_STRAT_RIVAL] = _strat_path(ctx, world, _STRAT_RIVAL, plans[_STRAT_RIVAL])
     run, trace = _strat_run(ctx, world, others, plans[_STRAT_TARGET], trace=True)
     metrics = _strat_summary(run)
+    if ctx.get("audit"):
+        meta["median_s"] = float(np.median(run[0]))
     # El resultado final se abre únicamente cuando los tiempos simulados ya están fijados.
     crossed = [r.start_us + round(r.lap_duration_s*1e6) for r in finish.values()]
     time = (crossed[0]-ctx["cut"])/1e6
     gap = (crossed[0]-crossed[1])/1e6
     leaders = rows[rows.lap_number.eq(ctx["distance"]) & rows.driver_number.isin(ctx["field"])]
     position = 1 + int(((leaders.start_us + (leaders.lap_duration_s*1e6).round()) < crossed[0]).sum())
-    tail = rows.loc[rows.driver_number.eq(_STRAT_TARGET) & rows.lap_number.gt(_STRAT_CUT)].sort_values("lap_number")
+    tail = rows.loc[rows.driver_number.eq(_STRAT_TARGET) & rows.lap_number.gt(ctx.get("decision",_STRAT_CUT))].sort_values("lap_number")
+    if ctx.get("window"):
+        tail = tail.loc[tail.lap_number <= ctx["distance"]]
     breakdown = _strat_residuals(tail, trace, time)
     entries = data["entries"]
     classified = entries[(entries.session_key == sid) & (entries.gap_unit == "seconds")].set_index("driver_number")
     classification_gap = np.nan
-    if {_STRAT_TARGET, _STRAT_RIVAL}.issubset(classified.index):
+    if not ctx.get("window") and {_STRAT_TARGET, _STRAT_RIVAL}.issubset(classified.index):
         classification_gap = classified.at[_STRAT_TARGET, "gap_value"]-classified.at[_STRAT_RIVAL, "gap_value"]
     return dict(**meta, **metrics, **breakdown, evaluation_status="conditional_actions",
                 observed_plan=_strat_label(plans[_STRAT_TARGET]), observed_rival_plan=_strat_label(plans[_STRAT_RIVAL]),
                 actual_remaining_s=time, actual_gap_s=gap, classification_gap_s=classification_gap,
-                classification_position=finish[_STRAT_TARGET].finish_position,
+                classification_position=None if ctx.get("window") else finish[_STRAT_TARGET].finish_position,
                 prior_time_error_s=prior["mean_remaining_s"]-time, prior_gap_error_s=prior["mean_gap_s"]-gap,
                 actual_position=position, position_error=metrics["mean_position"]-position,
                 time_error_s=metrics["mean_remaining_s"]-time, gap_error_s=metrics["mean_gap_s"]-gap,
@@ -1543,6 +1584,270 @@ def history_analysis(rows):
                               mae_vs_previous_year_s=(loss-prior).abs().mean() if prior is not None else None))
         prior = median
     return {"StrategyPitHistory": frame, "StrategyPitBenchmark": pd.DataFrame(summaries)}
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
+# CELL ********************
+
+"""Calibración temporal del simulador sobre vueltas publicadas y mensajes de control."""
+import numpy as np
+import pandas as pd
+import re
+
+
+_CAL_FREEZE = 1790812800000000  # 2026-10-01T00:00:00Z
+_CAL_VERSION = "strategy-2"
+_CAL_WINDOWS = 30
+
+def _cal_known(control, cut):
+    """Filtra primero tanto la fecha del hecho como la de disponibilidad."""
+    if control.empty:return control
+    known = _strat_us(control.available_at)
+    mask = (known > 0) & (known <= cut) & control.event_us.between(1, cut)
+    return control.loc[mask].sort_values(["event_us", "sequence_number"])
+
+def _cal_messages(known):
+    state = "green"
+    pending = {}
+    for row in known.itertuples():
+        msg = row.message.strip().upper()
+        if msg in ("VIRTUAL SAFETY CAR DEPLOYED", "VSC DEPLOYED"):
+            state = "vsc"
+        elif msg == "SAFETY CAR DEPLOYED":
+            state = "sc"
+        elif "RACE SUSPENDED" in msg:
+            state = "red"
+        elif (state != "red" and msg == "TRACK CLEAR") or msg in ("RACE RESUMED","SESSION RESUMED","SESSION STARTED"):
+            state = "green"
+        elif state == "red" and ("RACE WILL RESUME" in msg or "RACE RESUMED AT" in msg):
+            # El anuncio no garantiza que el reinicio ya haya ocurrido.
+            continue
+        match = re.search(r"(?:(PENALTY SERVED) - )?((\d+) SECOND TIME PENALTY FOR CAR (\d+)\b.*)", msg)
+        if match and "CANCELLED" not in msg and "WITHDRAWN" not in msg:
+            key = match[2]
+            if match[1]:
+                pending.pop(key, None)
+            else:
+                pending[key] = (int(match[4]), int(match[3]))
+    penalties = {}
+    for car, sec in pending.values():
+        penalties[car] = penalties.get(car, 0) + sec
+    return state, penalties
+
+def _cal_profile(rows, control):
+    """Exceso relativo por vuelta de un GP terminado. Un GP aporta un bloque temporal."""
+    if (control.message.str.contains("RACE SUSPENDED", regex=False).any()
+            or rows.rainfall.eq(True).any() or rows.lap_number.max() < 31):
+        return None
+    running = rows.loc[rows.lap_number.gt(1) & rows.lap_duration_s.gt(0)
+                       & rows.is_pit_in_lap.eq(False) & rows.is_pit_out_lap.eq(False)]
+    green = running.loc[running.neutralized_at_start.eq(False) & running.caution_during_lap.eq(False)
+                        & running.rainfall.eq(False), "lap_duration_s"]
+    if len(green) < 100:
+        return None
+    bylap = running.groupby("lap_number").agg(
+        pace=("lap_duration_s","median"), n=("lap_duration_s","count"),
+        sc=("neutralized_at_start","mean"), caution=("caution_during_lap","mean"))
+    base = float(green.median())
+    # No trasladar diferencias de ritmo ordinarias al bloque de incidentes.
+    excess = bylap.pace/base - 1.
+    mask = ((bylap.sc.gt(0) | bylap.caution.gt(.1)) & bylap.n.ge(3) & excess.between(.06, 1.5))
+    return excess.where(mask, 0.).reindex(range(2, int(rows.lap_number.max())+1), fill_value=0.).to_numpy(float)
+
+def _cal_risk(ctx, bank, prefix):
+    """Remuestreo uniforme por GP y luego por origen circular, común a toda la parrilla."""
+    rng = np.random.default_rng([_STRAT_SEED, int(ctx["session_key"]), 2])
+    n = _STRAT_DRAWS
+    distance = ctx["distance"]
+    decision = ctx.get("decision",18)
+    horizon = distance-decision
+    clock = np.zeros((n,distance+1))
+    field_pace = float(np.median([v["pace"] for v in ctx["field"].values()]))
+    if bank:
+        selection = rng.integers(len(bank),size=n)
+        for i, (_, profile) in enumerate(bank):
+            ids = np.flatnonzero(selection==i)
+            offset = rng.integers(len(profile),size=len(ids))
+            ix = (offset[:,None]+np.arange(horizon)[None,:]) % len(profile)
+            clock[ids,decision+1:] = field_pace*profile[ix]
+    # Incertidumbre compartida por ritmo. Cambios observables de la parrilla entre dos tramos.
+    ok = prefix.loc[prefix.lap_number.between(decision-11,decision) & prefix.rainfall.eq(False)
+                    & prefix.neutralized_at_start.eq(False) & prefix.lap_duration_s.between(.9*field_pace,1.1*field_pace)]
+    shifts=[]
+    for _,g in ok.groupby("driver_number"):
+        a=g.loc[g.lap_number.le(decision-6),"lap_duration_s"]
+        b=g.loc[g.lap_number.gt(decision-6),"lap_duration_s"]
+        if min(len(a),len(b))>=3:
+            shifts.append(float(a.median()-b.median()))
+    # Con pocas referencias usar la variabilidad de vuelta de la parrilla como respaldo.
+    scale = (float(np.median(np.abs(shifts))) if len(shifts)>=5 else
+             float(np.median([v["sigma"] for v in ctx["field"].values()])))
+    return dict(delay=clock,track_sd=float(np.clip(scale,.25,.9)))
+
+def _cal_prepare(rows, pits, control, sid, event, bank, benchmark, decision=18):
+    rows=rows.loc[rows.session_key.eq(sid)]
+    if not control.empty:
+        control=control.loc[control.session_key.eq(sid)]
+    ctx, why = _strat_context(rows, pits, sid, event=event, calibrated=True, decision=decision)
+    if ctx is None:
+        return None, why
+    cut=ctx["cut"]
+    regime, pending = _cal_messages(_cal_known(control,cut))
+    if regime!="green":
+        return None, "active_"+regime
+    known = _strat_us(rows.available_at)
+    mask = ((known>0)&(known<=cut)&rows.start_us.lt(cut)&rows.lap_duration_s.gt(0)
+            & (rows.start_us+(rows.lap_duration_s*1e6).round()).le(cut))
+    prefix=rows.loc[mask]
+    for n,state in ctx["field"].items():
+        state["penalty_s"]=float(pending.get(n,0))
+    if sid in (10006,11253):
+        prior = benchmark.loc[benchmark.season.lt(event[0]) & benchmark.gp_slug.eq("japan"),"median_net_loss_s"]
+        if len(prior):
+            ctx["pit_loss"] += (float(prior.median())-event[3])*4/(4+ctx["pit_pairs"])
+    ctx.update(event=event, audit=True, version=_CAL_VERSION, risk=_cal_risk(ctx,bank,prefix))
+    return ctx, "ok"
+
+def _cal_score(trial, prior):
+    pre = "prior_" if prior else ""
+    target = trial["actual_remaining_s"]
+    low=trial[pre+"p05_remaining_s"]
+    high=trial[pre+"p95_remaining_s"]
+    mean=trial[pre+"mean_remaining_s"]
+    median=trial[pre+"median_s"]
+    gap=trial["actual_gap_s"]
+    pos=trial["actual_position"]
+    penalty=max(0.,low-target,target-high)
+    return dict(plan=trial["prior_plan" if prior else "observed_plan"],
+        rival_plan=trial["prior_rival_plan" if prior else "observed_rival_plan"],
+        estimate_s=mean,median_s=median,p05_s=low,p95_s=high,width_s=high-low,actual_s=target,
+        error_s=mean-target,median_error_s=median-target,covered=bool(low<=target<=high),
+        interval_score_s=high-low+20*penalty,
+        gap_error_s=trial[pre+"mean_gap_s"]-gap,
+        gap_covered=bool(trial[pre+"p05_gap_s"]<=gap<=trial[pre+"p95_gap_s"]),
+        brier=(trial[pre+"p_ahead"]-float(gap<0))**2,
+        position_error=trial[pre+"mean_position"]-pos,
+        position_covered=bool(trial[pre+"p05_position"]<=pos<=trial[pre+"p95_position"]))
+
+def _cal_update(rows, ctx):
+    # Esta rama no abre el plan posterior de ninguno de los pilotos.
+    world=_strat_world(ctx,"base")
+    fixed={n:_strat_fixed(ctx["field"][n],ctx["distance"]) for n in (_STRAT_TARGET,_STRAT_RIVAL)}
+    others=_strat_opponents(ctx,world,fixed[_STRAT_RIVAL])
+    eta=_strat_run(ctx, world, others, fixed[_STRAT_TARGET])[0]
+    low, high=np.quantile(eta,[.05,.95],method="inverted_cdf")
+    result=dict(cutoff_us=ctx["cut"],plan=_strat_label(fixed[_STRAT_TARGET]),
+                estimate_s=float(eta.mean()),median_s=float(np.median(eta)),p05_s=float(low),p95_s=float(high))
+    finish=rows.loc[rows.driver_number.eq(_STRAT_TARGET)&rows.lap_number.eq(ctx["distance"])]
+    if len(finish)!=1 or finish[["start_us","lap_duration_s"]].isna().any().any():
+        return dict(**result,status="missing_finish_clock")
+    last=finish.iloc[0]
+    actual=(int(last.start_us)+round(last.lap_duration_s*1e6)-ctx["cut"])/1e6
+    return dict(**result,status="scored",actual_s=actual,error_s=result["estimate_s"]-actual,
+                covered=bool(low<=actual<=high),interval_score_s=float(high-low+20*max(0.,low-actual,actual-high)))
+
+def _cal_aggregate(out):
+    records=[]
+    scored=out.loc[out.status.eq("scored")]
+    for label,group in (("original",scored[scored.design.eq("finish")]),
+                        ("additional",scored[scored.design.eq("v48")]),
+                        ("late_additional",scored[scored.design.eq("v48")&scored.frozen])):
+        for (engine,scope),g in group.groupby(["engine","scope"]):
+            records.append(dict(cohort=label,engine=engine,scope=scope,n_gp=len(g),
+                mae_s=g.error_s.abs().mean(),median_mae_s=g.median_error_s.abs().mean(),
+                bias_s=g.error_s.mean(),hits=int(g.covered.sum()),width_s=g.width_s.mean(),
+                interval_score_s=g.interval_score_s.mean(),gap_mae_s=g.gap_error_s.abs().mean(),
+                gap_hits=int(g.gap_covered.sum()),position_mae=g.position_error.abs().mean(),
+                position_hits=int(g.position_covered.sum()),brier=g.brier.mean()))
+    return pd.DataFrame(records)
+
+def calibration_analysis(data, benchmark):
+    """Fija el futuro de interés antes de leer resultados. V48 es un horizonte común de 30 vueltas."""
+    races=data["sessions"].sort_values(["start_us","session_key"])
+    laps=data["laps"]
+    labels=[]
+    updates=[]
+    finished=[]
+    plans=None
+    for session in races.itertuples():
+        sid=int(session.session_key)
+        rows=laps.loc[laps.session_key.eq(sid)]
+        control=data["control"].loc[data["control"].session_key.eq(sid)]
+        pits=data["pits"].loc[data["pits"].session_key.eq(sid)]
+        if rows.empty:continue
+        freeze=min(int(session.start_us),_CAL_FREEZE)
+        bank=[(key,profile) for end,key,profile in finished if end<freeze]
+        year=int(session.season)
+        race=int(session.race_id)
+        extra=sid not in _STRAT_EVENTS
+        event=(year,race,18+_CAL_WINDOWS,22.) if extra else _STRAT_EVENTS[sid]
+        meta=dict(session_key=sid,season=year,race_id=race,gp_slug=str(rows.gp_slug.iloc[0]),
+                  design="v48" if extra else "finish",frozen=session.start_us>=_CAL_FREEZE,
+                  bank_size=len(bank),bank_sessions=",".join(str(k) for k,_ in bank),cut_lap=18,end_lap=event[2])
+        tuned, reason=_cal_prepare(rows,pits,control,sid,event,bank,benchmark)
+        if tuned is None:
+            labels.append(dict(**meta,status=reason,engine="none",scope="none"))
+        else:
+            old, status=_strat_context(rows,pits,sid,event=event)
+            if old is None:
+                raise ValueError("El contraste requiere un corte idéntico")
+            old.update(event=event, audit=True, window=extra)
+            tuned["window"]=extra
+            if sid==10006:
+                plans=_strat_simulation(tuned)
+            risk=tuned["risk"]
+            total=risk["delay"].sum(axis=1)
+            no_shock=dict(tuned,risk=dict(risk,delay=np.zeros_like(risk["delay"])),version="pace_only")
+            if old["cut"]!=tuned["cut"] or set(old["field"])!=set(tuned["field"]):
+                raise ValueError("La calibración cambió la población")
+            meta.update(cutoff_us=tuned["cut"])
+            # Abrir las etiquetas solo para contrastar pronósticos y planes declarados.
+            for name,ctx in (("v1",old),("pace",no_shock),("v2",tuned)):
+                trial=_strat_validation(data,ctx)
+                if trial["evaluation_status"]!="conditional_actions":
+                    if name=="v1":
+                        labels.append(dict(**meta,status=trial["evaluation_status"],engine="none",scope="none"))
+                        break
+                    raise ValueError("Falta una pareja de contraste")
+                for prior in (True,False):
+                    labels.append(dict(**meta,engine=name,scope="forecast" if prior else "observed",status="scored",
+                                  penalty_s=ctx["field"][_STRAT_TARGET].get("penalty_s",0.),
+                                  pit_loss_s=ctx["pit_loss"],delay_chance=float((total>0).mean()) if name=="v2" else 0.,
+                                  delay_mean_s=float(total.mean()) if name=="v2" else 0.,
+                                  track_sd_s=float(risk["track_sd"]) if name!="v1" else .12,
+                                  **_cal_score(trial,prior)))
+            if not extra:
+                # Pronósticos nuevos al llegar datos, comparables con el cruce objetivo original.
+                for lap in (30,40):
+                    later, reason = _cal_prepare(rows,pits,control,sid,event,bank,benchmark,decision=lap)
+                    row=dict(session_key=sid,season=year,race_id=race,cut_lap=lap,end_lap=event[2],status=reason)
+                    if later is not None:
+                        row.update(_cal_update(rows,later))
+                    updates.append(row)
+        # Un GP cerrado solo se ofrece a los posteriores. Nunca se incluyen carreras del bloque final.
+        if session.end_us<_CAL_FREEZE and len(rows)>0 and not control.empty:
+            profile=_cal_profile(rows,control)
+            if profile is not None:
+                finished.append((int(session.end_us),sid,profile))
+    if plans is None:
+        raise ValueError("Falta el duelo de referencia")
+    scores=pd.DataFrame(labels)
+    for col in ("cutoff_us",):
+        scores[col]=scores[col].astype("Int64")
+    for col in ("covered","position_covered","gap_covered"):
+        scores[col]=scores[col].astype("boolean") if col in scores else pd.Series(pd.NA,index=scores.index,dtype="boolean")
+    if scores.duplicated(["session_key","engine","scope"]).any():
+        raise ValueError("Evaluación repetida")
+    clocks=pd.DataFrame(updates)
+    if len(clocks):
+        clocks["cutoff_us"]=pd.array(clocks.get("cutoff_us",pd.Series([None]*len(clocks))),dtype="Int64")
+        clocks["covered"]=pd.array(clocks.get("covered",pd.Series([None]*len(clocks))),dtype="boolean")
+    return {"StrategyUpdates":clocks,"StrategyRisk":scores,"StrategyRiskMetrics":_cal_aggregate(scores),"StrategyRiskPlans":plans}
 
 # METADATA ********************
 

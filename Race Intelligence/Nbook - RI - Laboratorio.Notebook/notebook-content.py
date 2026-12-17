@@ -110,7 +110,7 @@ def ri_config():
 
 # CELL ********************
 
-LAB_VERSION = "ri-2-45956b094a4f4b6f"
+LAB_VERSION = "ri-2-1c8de4c59e63bca2"
 
 # METADATA ********************
 
@@ -302,6 +302,22 @@ def lab_analyze(ctx,active,result):
         lab_budget(ctx)
         tables.update(fn(data))
     tables.update(history_analysis(json.loads(history_raw)))
+    lab_budget(ctx)
+    # Se conserva la referencia anterior y se valida contra las mismas sesiones y planes.
+    tables.update(calibration_analysis(data,tables["StrategyPitBenchmark"]))
+    risk=tables["StrategyRisk"]
+    eligible=risk[risk.status.eq("scored")]
+    lab_check(len(risk.session_key.unique())==len(active)
+              and eligible.groupby(["session_key","scope"]).engine.nunique().eq(3).all()
+              and eligible.width_s.gt(0).all() and eligible.interval_score_s.ge(eligible.width_s).all(),
+              "Cobertura o intervalos de estrategia")
+    old_validation=tables["StrategyValidation"]
+    old_validation=old_validation[old_validation.evaluation_status.eq("conditional_actions")]
+    pairs=eligible[(eligible.design=="finish") & (eligible.engine=="v1") & (eligible.scope=="observed")]
+    compared=pairs.merge(old_validation,on="session_key",validate="one_to_one")
+    lab_check(len(compared)==len(old_validation)==len(pairs)
+              and np.allclose(compared.error_s,compared.time_error_s,atol=1e-6,rtol=0),
+              "El control de estrategia no reproduce el original")
     lab_budget(ctx)
     tables.update(predict_analysis(data,tracking=bool(int(tracking))))
     if int(tracking):
