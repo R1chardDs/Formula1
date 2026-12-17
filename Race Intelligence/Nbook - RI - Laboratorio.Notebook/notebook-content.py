@@ -110,7 +110,7 @@ def ri_config():
 
 # CELL ********************
 
-LAB_VERSION = "ri-2-a3aeb656f59929b1"
+LAB_VERSION = "ri-2-8aa7817ea7bd174e"
 
 # METADATA ********************
 
@@ -358,6 +358,24 @@ def lab_analyze(ctx,active,result):
               and scored.case_id.is_unique and set(scored.case_id)==set(backtest.loc[backtest.status.eq("scored"),"case_id"]),
               "Revisar calibración de paradas y corte de entrenamiento")
     tables.update(windows)
+    lab_budget(ctx)
+    # Mantener los planes v1 y v2. Validar la nueva matriz y los descuentos antes de publicar.
+    third=overcut_analysis(data,tables["PitLoss"],tables["StrategyPitBenchmark"],windows)
+    reentry=third["PitWindowReentry"]
+    v3=third["PitWindowPlanV3"]
+    score3=third["PitWindowScoreV3"]
+    cap=reentry.case_id.map(fit.set_index("case_id").fresh_s)
+    direction=np.sign(reentry.stop_b-reentry.stop_a)
+    lab_check(v2[keys].equals(v3[keys]) and reentry[keys[:3]].equals(v3[keys[:3]])
+              and reentry.discount_s.between(0.,cap).all()
+              and reentry.loc[direction.eq(0),"discount_s"].eq(0.).all()
+              and np.allclose(direction*reentry.discount_s,reentry.signed_s,rtol=0,atol=1e-8)
+              and all(np.allclose(v3[col]-v2[col],reentry.signed_s,rtol=0,atol=1e-8)
+                      for col in ("exit_mean_s","fixed_mean_s"))
+              and v3.exit_p_a.between(0,1).all() and v3.fixed_p_a.between(0,1).all()
+              and score3[keys[:3]+["changed","actual_gap_s"]].equals(scored[keys[:3]+["changed","actual_gap_s"]]),
+              "Revisar los límites del beneficio de neumáticos y las referencias del duelo")
+    tables.update(third)
     lab_budget(ctx)
     tables.update(predict_analysis(data,tracking=bool(int(tracking))))
     if int(tracking):

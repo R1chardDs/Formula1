@@ -3011,3 +3011,136 @@ def pitwindow_analysis(data,pit_loss,benchmark,duels,*,calibrated=False):
 # META   "language": "python",
 # META   "language_group": "synapse_pyspark"
 # META }
+
+# CELL ********************
+
+"""Duelo v3. Restringir la ganancia de goma fresca al alcanzar tráfico proyectado."""
+import numpy as np
+import pandas as pd
+
+
+def _oc_reentry(ctx,fit):
+    """Un solo descuento acumulado por plan. La circulación de base permanece en v2."""
+    fresh,tail=fit["fresh_s"],fit["tail_s"]
+    k=ctx["decision"]
+    discount=np.zeros((7,7,8))
+    evidence=[]
+    for i in range(7):
+        for j in range(7):
+            sign=int(j>i)-int(j<i)
+            # Índice de vuelta de salida del primero, medido desde el corte.
+            step=min(i,j)+2
+            n=np.clip(np.arange(1,9)-step,0,abs(i-j))
+            boost=fresh*np.minimum(n,3)+tail*np.maximum(n-3,0)
+            ahead=slower=0.
+            if sign and fresh>0:
+                car=ctx["field"][ctx["a"] if sign>0 else ctx["b"]]
+                pace=car["pace"]
+                target=((car["cross"]-ctx["cut"])/1e6+step*pace
+                        +ctx["service"]["pit_s"]+car["penalty_s"])
+                best=0.
+                for t,p in ctx["nearby"]:
+                    gap=target-(t+step*p)
+                    if gap<=0 or p<=pace:continue
+                    # La restricción más fuerte domina. No acumular coches de la misma fila.
+                    progress=n*(p-pace)+boost-gap
+                    if progress[-1]>best:
+                        best=float(progress[-1])
+                        ahead,slower=float(gap),float(p-pace)
+                    discount[i,j]=np.maximum(discount[i,j],np.clip(progress,0.,fresh))
+            loss=float(discount[i,j,-1])
+            evidence.append(dict(case_id=ctx["meta"]["case_id"],stop_a=k+i+1,stop_b=k+j+1,
+                discount_s=loss,signed_s=sign*loss,ahead_s=ahead,slower_s=slower))
+            discount[i,j]*=sign
+    return discount,evidence
+
+def _oc_plans(ctx,fit):
+    grid=_pw_grid(ctx,fit)
+    delta,evidence=_oc_reentry(ctx,fit)
+    grid+=delta
+    return _oc_summarize(ctx,grid),evidence
+
+def _oc_summarize(ctx,grid):
+    """Mismos horizontes y referencia de cobertura que _pw_simulate, después del ajuste."""
+    k=ctx["decision"]
+    last=grid[:,:,:,-1]
+    ii,jj=np.indices(last.shape[1:])
+    spot=np.maximum(ii,jj)+1
+    post=grid[:,ii,jj,spot]
+    matched=last[:,np.arange(7),np.arange(7)]
+    gain_a=matched[:,None,:]-last
+    gain_b=last-matched[:,:,None]
+    def stats(arr):
+        lo,hi=np.quantile(arr,[.05,.95],axis=0,method="inverted_cdf")
+        return arr.mean(axis=0),lo,hi
+    result={}
+    for key,arr in (("exit",post),("fixed",last),("gain_a",gain_a),("gain_b",gain_b)):
+        for label,v in zip(("mean","p05","p95"),stats(arr)):result[key+"_"+label+"_s"]=v
+    for key,arr in (("exit",post),("fixed",last)):
+        result[key+"_p_a"]=np.mean(arr<0,axis=0)+.5*np.mean(arr==0,axis=0)
+    result["p_gain_a"]=np.mean(gain_a>0,axis=0)
+    result["p_gain_b"]=np.mean(gain_b>0,axis=0)
+    for j,v in enumerate(grid.mean(axis=0).transpose(2,0,1)):result["gap_"+str(j+1)+"_s"]=v
+    return [dict(case_id=ctx["meta"]["case_id"],stop_a=k+i+1,stop_b=k+j+1,
+             exit_lap=k+max(i,j)+2,fixed_lap=k+8,
+             tactic="COVER" if i==j else ("UNDERCUT" if ((i<j)==(ctx["gap"]>0)) else "OVERCUT"),
+             **{col:float(z[i,j]) for col,z in result.items()}) for i in range(7) for j in range(7)]
+
+def simulate_pit_window_v3(data,pit_loss,benchmark,session_key,driver_a,driver_b,cut_lap=18,
+                           compound_a=None,compound_b=None):
+    """Matriz con hipótesis declaradas y diagnóstico de reincorporación, sin resultados reales."""
+    archive=[]
+    for session in _pw_sessions(data).itertuples():
+        if session.session_key==session_key:
+            r=_pw_race(data,session,archive,pit_loss,benchmark)
+            cars=_pw_crossings(r["data"]["laps"],cut_lap)
+            if not {driver_a,driver_b}.issubset(cars):raise ValueError("missing_clock")
+            ctx,why=_pw_prefix(r,cut_lap,driver_a,driver_b,compound_a or _pw_next(cars[driver_a].compound),
+                               compound_b or _pw_next(cars[driver_b].compound))
+            if ctx is None:raise ValueError(why)
+            fit=_pw_calibration(ctx,r,_pc_profiles(data,pit_loss,session.start_us))
+            plans,audit=_oc_plans(ctx,fit)
+            return {**ctx["meta"],**fit,"model_version":"duel-3"},pd.DataFrame(plans),pd.DataFrame(audit)
+        if session.end_us<_CAL_FREEZE:
+            archive.append(_pw_archive(_pw_race(data,session,[],pit_loss,benchmark)))
+    raise ValueError("unknown_session")
+
+def overcut_analysis(data,pit_loss,benchmark,windows):
+    """Reconstruir el prefijo sin pasar resultados, vueltas de parada ni estados futuros al cálculo."""
+    catalog=windows["PitWindow"]
+    fits=windows["PitWindowFit"].set_index("case_id")
+    archive=[]
+    matrices={}
+    diagnostics={}
+    for session in _pw_sessions(data).itertuples():
+        r=_pw_race(data,session,archive,pit_loss,benchmark)
+        for c in catalog.loc[catalog.session_key.eq(session.session_key)].itertuples():
+            ctx,status=_pw_prefix(r,c.cut_lap,c.driver_a,c.driver_b,c.to_a,c.to_b)
+            if ctx is None or ctx["cut"]!=c.cutoff_us or ctx["meta"]["case_id"]!=c.case_id:
+                raise ValueError("Corte de boxes inconsistente "+status)
+            fit=fits.loc[c.case_id].to_dict()
+            if not fit["latest_train_us"]<fit["training_limit_us"]<=min(session.start_us,ctx["cut"],_CAL_FREEZE):
+                raise ValueError("Perfil fuera del corte")
+            matrices[c.case_id],diagnostics[c.case_id]=_oc_plans(ctx,fit)
+        if session.start_us<_CAL_FREEZE:archive.append(_pw_archive(r))
+    def flatten(groups):
+        return pd.DataFrame([row for key in catalog.case_id for row in groups[key]])
+    plans=flatten(matrices)
+    # Una vez cerradas las matrices, usar los planes históricos únicamente para el contraste.
+    scores=windows["PitWindowScoreV2"].copy()
+    keys=["case_id","stop_a","stop_b"]
+    selected=plans.set_index(keys).loc[pd.MultiIndex.from_frame(scores[keys])]
+    for dst,src in (("estimate_s","exit_mean_s"),("p_change","exit_p_a"),("p05_s","exit_p05_s"),("p95_s","exit_p95_s")):
+        scores[dst]=selected[src].to_numpy()
+    scores["error_s"]=scores.estimate_s-scores.actual_gap_s
+    scores["correct"]=scores.p_change.gt(.5).eq(scores.changed)
+    scores["covered"]=scores.actual_gap_s.between(scores.p05_s,scores.p95_s)
+    return dict(PitWindowReentry=flatten(diagnostics),PitWindowPlanV3=plans,
+                PitWindowScoreV3=scores,PitWindowMetricsV3=_pw_metrics(scores))
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
