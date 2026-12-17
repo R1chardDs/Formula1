@@ -110,7 +110,7 @@ def ri_config():
 
 # CELL ********************
 
-LAB_VERSION = "ri-2-1c8de4c59e63bca2"
+LAB_VERSION = "ri-2-c7518b2ef846b60f"
 
 # METADATA ********************
 
@@ -318,6 +318,19 @@ def lab_analyze(ctx,active,result):
     lab_check(len(compared)==len(old_validation)==len(pairs)
               and np.allclose(compared.error_s,compared.time_error_s,atol=1e-6,rtol=0),
               "El control de estrategia no reproduce el original")
+    lab_budget(ctx)
+    # V3 es un contraste experimental. El pronóstico de referencia v2 conserva sus tablas.
+    candidate=strategy_v3_analysis(data,tables["StrategyPitBenchmark"],risk)
+    forecasts=candidate["StrategyForecast"]
+    episodes=candidate["StrategyEpisodes"]
+    lab_check(forecasts.session_key.nunique()==len(active)
+              and forecasts.loc[forecasts.status.eq("scored"),"width_s"].gt(0).all()
+              and not episodes.duplicated(["session_key","segment_no","elapsed_s"]).any()
+              and episodes.available_us.lt(episodes.stop_us).all()
+              and episodes.loc[episodes.n_prior.eq(0),"median_left_s"].isna().all()
+              and candidate["StrategyForecastPlans"].feasible.any(),
+              "Revisar proyecciones y tramos de control de carrera")
+    tables.update(candidate)
     lab_budget(ctx)
     tables.update(predict_analysis(data,tracking=bool(int(tracking))))
     if int(tracking):

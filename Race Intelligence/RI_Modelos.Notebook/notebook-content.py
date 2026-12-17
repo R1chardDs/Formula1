@@ -1075,8 +1075,53 @@ def _strat_opponents(ctx, world, rival_plan):
     return paths
 
 
+def _strat_field_v3(ctx,world,others,start,path):
+    """Comparar cruces de la misma vuelta. Todos los coches comparten la misma trayectoria de incidentes."""
+    nums=[_STRAT_TARGET]+list(others)
+    width=path.shape[1]
+    def aligned(n):
+        series=others[n][1]
+        if series.shape[1]>=width:return series[:,-width:]
+        # Un rival ya cruzó la siguiente vuelta. No inventar sus tiempos anteriores.
+        aligned=np.full_like(path,np.nan)
+        aligned[:,-series.shape[1]:]=series
+        return aligned
+    raw=np.stack([path]+[aligned(n) for n in nums[1:]],axis=2)
+    prior=np.array([ctx["exposure"].get(n,0.) for n in nums])
+    t=np.arange(len(path))[:,None]
+    adj=np.zeros_like(raw[:,0,:])
+    cost=ctx["traffic_cost"]*(2.5/.8 if world["scenario"]=="traffic" else 1.)
+    for j in range(width):
+        state=world["regime"][:,j+start]
+        # El primer giro ya incorpora el promedio de exposición estimado al corte.
+        if j and cost:
+            prev=raw[:,j-1,:]
+            order=np.argsort(prev,axis=1,kind="stable")
+            gap=np.diff(prev[t,order],axis=1)
+            blocked=np.zeros_like(adj)
+            blocked[t,order[:,1:]]=(gap>0)&(gap<=1.5)
+            free=(state==0)&(world["regime"][:,j+start-1]==0)
+            adj+=cost*(blocked-prior)*free[:,None]
+        cur=raw[:,j,:]+adj
+        # Compresión parcial bajo SC. Limitar recuperación al retraso común y mantener el orden.
+        mask=np.flatnonzero(state==2)
+        if len(mask):
+            grid=cur[mask]
+            order=np.argsort(grid,axis=1,kind="stable")
+            extra=np.nan_to_num(np.diff(np.take_along_axis(grid,order,axis=1),axis=1)-1.2,nan=0.).clip(0)
+            reduction=np.minimum(.4*extra.cumsum(1),.6*world["delay"][mask,j+start,None])
+            adj[mask[:,None],order[:,1:]]-=reduction
+        raw[:,j,:]+=adj
+    clock=raw[:,-1,0]
+    return raw[:,:,0],clock-raw[:,-1,nums.index(_STRAT_RIVAL)],1+(raw[:,-1,1:]<clock[:,None]).sum(axis=1)
+
+
 def _strat_run(ctx, world, others, plan, trace=False):
     start, path = _strat_path(ctx, world, _STRAT_TARGET, plan)
+    if ctx.get("flow") and world["scenario"]!="vsc":
+        path,gap,pos=_strat_field_v3(ctx,world,others,start,path)
+        run=(path[:,-1],gap,pos)
+        return (run, np.diff(path.mean(axis=0),prepend=0.)) if trace else run
     # Penalidad de reincorporación del piloto tratado. Los rivales tienen trayectoria fija.
     cost = 2.5 if world["scenario"] == "traffic" else .8
     for stop, _ in plan:
@@ -1848,6 +1893,558 @@ def calibration_analysis(data, benchmark):
         clocks["cutoff_us"]=pd.array(clocks.get("cutoff_us",pd.Series([None]*len(clocks))),dtype="Int64")
         clocks["covered"]=pd.array(clocks.get("covered",pd.Series([None]*len(clocks))),dtype="boolean")
     return {"StrategyUpdates":clocks,"StrategyRisk":scores,"StrategyRiskMetrics":_cal_aggregate(scores),"StrategyRiskPlans":plans}
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
+# CELL ********************
+
+"""Estados de carrera. Cada suspensión tiene su propio reloj. Solo perfiles de GP cerrados."""
+import numpy as np
+import pandas as pd
+
+
+def _v3_segments(control):
+    """No cerrar con ENDING, IN THIS LAP ni TRACK CLEAR bajo una roja."""
+    records=[]
+    state=None
+    chain=0
+    for row in control.sort_values(["event_us","sequence_number"]).itertuples():
+        msg=str(row.message).upper().strip()
+        end=msg=="CHEQUERED FLAG"
+        kind={"VSC DEPLOYED":"vsc","VIRTUAL SAFETY CAR DEPLOYED":"vsc","SAFETY CAR DEPLOYED":"sc",
+              "RED FLAG - RACE SUSPENDED":"red"}.get(msg)
+        clear=msg in ("SESSION RESUMED","SESSION STARTED","RACE RESUMED") or (
+            msg=="TRACK CLEAR" and state is not None and state["regime"]!="red")
+        if state and state["regime"]=="red" and not (clear or end):
+            continue
+        if kind and state and kind==state["regime"]:
+            continue
+        if state and (kind or end or clear):
+            dt=(int(row.event_us)-state["onset_us"])/1e6
+            if dt>0:
+                records.append(dict(**state,stop_us=int(row.event_us),seconds=dt,
+                               ending="finish" if end else ("transition" if kind else "clear")))
+            state=None
+        elif kind and state is None:
+            chain+=1
+        if end:break
+        if kind:
+            if pd.isna(row.lap_number):raise ValueError("Incidente sin vuelta")
+            state=dict(regime=kind,chain_id=chain,onset_us=int(row.event_us),onset_lap=int(row.lap_number))
+    if state:
+        raise ValueError("Falta el cierre del último incidente")
+    return records
+
+def _v3_profile(rows, events):
+    """Se calcula una pérdida de tiempo por solape. Las pausas no se suman otra vez como vuelta lenta."""
+    if rows.rainfall.eq(True).any() or rows.lap_number.max()<31:return None
+    running=rows.loc[rows.lap_duration_s.gt(0)&rows.start_us.gt(0)&rows.lap_number.gt(1)
+                  & rows.is_pit_in_lap.eq(False)&rows.is_pit_out_lap.eq(False)]
+    green=running.loc[running.neutralized_at_start.eq(False)&running.caution_during_lap.eq(False)
+                      &running.rainfall.eq(False)&running.lap_duration_s.between(45,165)]
+    if len(green)<100:return None
+    base=float(green.lap_duration_s.median())
+    series=green.groupby("driver_number").lap_duration_s.median()
+    rates=running.driver_number.map(series).fillna(base).to_numpy(float)
+    a=running.start_us.to_numpy(float)
+    duration=running.lap_duration_s.to_numpy(float)
+    b=a+duration*1e6
+    delay=np.clip(1-rates/duration,0,.65)
+    profile=[]
+    for ev in events:
+        if ev["regime"]=="red":
+            loss=ev["seconds"]
+        else:
+            overlap=np.maximum(0.,np.minimum(b,ev["stop_us"])-np.maximum(a,ev["onset_us"]))/1e6
+            # Repartir el exceso de la vuelta en los tramos neutralizados. Ignorar vueltas de suspensión.
+            eligible=(overlap>0)&(duration<2.5*rates)
+            sample=running.loc[eligible,["driver_number"]].copy()
+            sample["extra"]=(duration[eligible]-rates[eligible]).clip(0)
+            # Prorratear si la vuelta abarca dos estados sucesivos.
+            span=np.zeros_like(a)
+            for other in events:
+                if other["chain_id"]==ev["chain_id"]:
+                    span+=np.maximum(0.,np.minimum(b,other["stop_us"])-np.maximum(a,other["onset_us"]))/1e6
+            sample["extra"]*=overlap[eligible]/span[eligible]
+            sample["span"]=overlap[eligible]
+            by=sample.groupby("driver_number")[["extra","span"]].sum()
+            # Una parada, una vuelta ausente o un abandono pueden ocultar parte de la orden.
+            full=by.loc[by.span.ge(ev["seconds"]*.98)]
+            partial=by.loc[by.span.ge(ev["seconds"]*.5)]
+            if len(full)>=3:
+                ratio=float(full.extra.median()/ev["seconds"])
+            elif len(partial)>=3:
+                ratio=float((partial.extra/partial.span).median())
+            else:
+                ratio=0.
+            if not ratio>0:
+                # Sin cronometraje suficiente, estimar a partir de las fracciones del mismo GP.
+                mask=eligible & (delay>0)
+                ratio=float(np.median(delay[mask])) if mask.any() else 0.
+            loss=float(np.clip(ratio,0,.65))*ev["seconds"]
+        profile.append(dict(**ev,loss_s=loss))
+    return dict(length=int(rows.lap_number.max()),base=base,events=profile)
+
+def _v3_duration(samples,elapsed=0.):
+    # Distribución residual de episodios no censurados que han sobrevivido a la espera.
+    eligible=np.array([s-elapsed for s in samples if s>elapsed],float)
+    if not len(eligible):return 0,None,None,None
+    lo,med,hi=np.quantile(eligible,[.05,.5,.95],method="inverted_cdf")
+    return len(eligible),float(lo),float(med),float(hi)
+
+def _v3_draw(ctx, profiles, known):
+    """La cadena de un mismo GP conserva las transiciones y la correlación entre episodios."""
+    sid=ctx["session_key"]
+    lap=ctx["decision"]
+    distance=ctx["distance"]
+    rng=np.random.default_rng([_STRAT_SEED,int(sid),3,int(lap)])
+    prior_sc=known.message.eq("SAFETY CAR DEPLOYED").any()
+    weights=np.array([2. if any(e["regime"]=="sc" and e["onset_lap"]<=lap for e in p["events"])==prior_sc
+                      else 1. for p in profiles])
+    shape=(_STRAT_DRAWS,distance+1)
+    delta=np.zeros(shape)
+    regime=np.zeros(shape,dtype=np.int8)
+    masks={k:np.zeros(_STRAT_DRAWS,bool) for k in ("vsc","sc","red")}
+    pace=float(np.median([v["pace"] for v in ctx["field"].values()]))
+    if profiles:
+        selected=rng.choice(len(profiles),size=_STRAT_DRAWS,p=weights/weights.sum())
+        randomized=rng.random(_STRAT_DRAWS)<.25
+        for i,p in enumerate(profiles):
+            ix=np.flatnonzero(selected==i)
+            if not len(ix):continue
+            steps=p["length"]
+            shifts=rng.integers(steps,size=len(ix))*randomized[ix]
+            # Conservar el inicio real en tres de cuatro sorteos. Una cadena ya iniciada queda fuera.
+            starts={}
+            for e in p["events"]:
+                head=starts.setdefault(e["chain_id"],e["onset_lap"])
+                first=1+(head-1+shifts)%steps
+                onset=first+e["onset_lap"]-head
+                active=(first>lap)&(onset<=distance)
+                if not active.any():continue
+                kind=e["regime"]
+                ids=ix[active]
+                masks[kind][ids]=True
+                is_red=kind=="red"
+                loss=e["loss_s"] if is_red else e["loss_s"]*pace/p["base"]
+                count=1 if is_red else max(1,round((e["seconds"]-e["loss_s"])/p["base"]))
+                for j in range(count):
+                    col=onset[active]+j
+                    ok=col<=distance
+                    addr=(ids[ok],col[ok])
+                    delta[addr]+=loss/count
+                    regime[addr]=np.maximum(regime[addr],{"vsc":1,"sc":2,"red":3}[kind])
+    risk=dict(ctx["risk"],delay=delta,regime=regime)
+    info=dict(p_vsc=float(masks["vsc"].mean()),p_sc=float(masks["sc"].mean()),
+              p_red=float(masks["red"].mean()),mean_delay_s=float(delta.sum(1).mean()),
+              p_incident=float(np.logical_or.reduce(list(masks.values())).mean()))
+    return risk,info
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
+# CELL ********************
+
+"""Tráfico v3. Diferencia local de ritmo frente a vueltas en aire más libre."""
+import numpy as np
+import pandas as pd
+
+
+def _v3_traffic_exposure(rows):
+    """El intervalo cero del líder indica aire libre. Un dato ausente sigue ausente."""
+    gap = rows.interval_s
+    pos = rows.position_at_start
+    recent = rows.interval_age_s.between(0, 10) & rows.start_us.gt(0)
+    if "gap_review" in rows:
+        recent = recent & rows.gap_review.eq(False)
+    valid = recent & gap.gt(0) & gap.le(120) & pos.gt(1)
+    leader = recent & pos.eq(1) & gap.eq(0)
+    return gap.le(1.5).astype(float).where(valid.fillna(False)).mask(leader.fillna(False), 0.)
+
+
+def _v3_traffic_profile(data, sid):
+    """Resumen de un GP ya terminado. El llamador delimita los GP previos al corte."""
+    laps = data["laps"]
+    keys = ["driver_number", "stint_number", "compound"]
+    fields = {"session_key", "lap_number", "start_us", "lap_duration_s", "pace_ok",
+              "tyre_age_at_lap_start", "is_pit_in_lap", "is_pit_out_lap", "neutralized_at_start",
+              "caution_during_lap", "rainfall", "interval_age_s", "interval_s", "position_at_start", *keys}
+    profile = dict(session_key=int(sid), n=0, n_triplets=0, raw_s=0.)
+    if not fields.issubset(laps.columns):
+        return profile
+    x = laps.loc[laps.session_key.eq(sid)].copy()
+    eligible = (x.pace_ok.eq(True) & x.lap_number.gt(3) & x.tyre_age_at_lap_start.ge(2)
+                & x.compound.isin(["HARD", "MEDIUM", "SOFT"]) & x.stint_number.notna()
+                & x.is_pit_in_lap.eq(False) & x.is_pit_out_lap.eq(False) & x.rainfall.eq(False)
+                & x.neutralized_at_start.eq(False) & x.caution_during_lap.eq(False)
+                & x.lap_duration_s.gt(0) & x.start_us.gt(0))
+    x = x.loc[eligible].sort_values(["driver_number","lap_number"]).copy()
+    if x.empty:
+        return profile
+    if x.duplicated(["driver_number","lap_number"]).any():
+        raise ValueError("Vuelta repetida en la referencia de tráfico")
+    # Quitar el cambio de ritmo común, incluidas pequeñas variaciones de pista.
+    field = x.groupby("lap_number").lap_duration_s
+    x["residual"] = x.lap_duration_s - field.transform("median")
+    x = x.loc[field.transform("size").ge(6) & x.residual.abs().le(4.)].copy()
+    if x.empty:
+        return profile
+    # La comparación histórica excluye al líder y exige igual posición en los tres puntos.
+    x["near"] = _v3_traffic_exposure(x).where(x.position_at_start.gt(1))
+    order = x.groupby(keys, sort=False)
+    matches = []
+    for lag in (2, 3, 4):
+        # Dos extremos equidistantes en la misma tanda eliminan la tendencia lineal
+        # de desgaste y combustible. Sin saltos por boxes, amarillas o datos ausentes.
+        valid = x.near.notna()
+        sides = []
+        for offset in (lag, -lag):
+            other = order[["near", "residual", "lap_number", "position_at_start"]].shift(offset)
+            valid &= ((x.lap_number-other.lap_number).eq(offset)
+                      & other.position_at_start.eq(x.position_at_start)
+                      & other.near.eq(1.-x.near))
+            sides.append(other.residual)
+        effect = (2*x.near-1.)*(x.residual-(sides[0]+sides[1])/2)
+        matches.append(x.loc[valid,keys].assign(effect=effect[valid]))
+    combined = pd.concat(matches, ignore_index=True)
+    if not combined.empty:
+        stints = combined.groupby(keys).effect.median()
+        profile.update(n=int(len(stints)), n_triplets=int(len(combined)), raw_s=float(stints.median()))
+    return profile
+
+
+def _v3_traffic_fit(profiles):
+    """Mediana entre carreras, con contracción a cero y respaldo sin efecto."""
+    rows = [p for p in profiles if p and p["n"] >= 5 and np.isfinite(p["raw_s"])]
+    if len({p["session_key"] for p in rows}) != len(rows):
+        raise ValueError("GP duplicado en la calibración de tráfico")
+    n_gp = len(rows)
+    raw = float(np.median([p["raw_s"] for p in rows])) if rows else 0.
+    # Tres carreras virtuales sin coste. Una asociación negativa no justifica una bonificación.
+    cost = float(np.clip(raw*n_gp/(n_gp+3), 0., .35)) if n_gp >= 3 else 0.
+    return dict(cost_s=cost, n=sum(p["n"] for p in rows), n_gp=n_gp,
+                n_triplets=sum(p["n_triplets"] for p in rows), raw_s=raw)
+
+
+def _v3_traffic_current(data, sid, ctx):
+    """Exposición que el ritmo reciente del piloto ya incorpora, sin resultados posteriores."""
+    laps = data["laps"]
+    cut = int(ctx["cut"])
+    result = {int(n):0. for n in ctx["field"]}
+    fields = {"session_key", "lap_number", "driver_number", "start_us", "available_at",
+              "lap_duration_s", "compound", "tyre_age_at_lap_start", "rainfall", "neutralized_at_start",
+              "interval_s", "position_at_start", "interval_age_s"}
+    if not fields.issubset(laps.columns):
+        return result
+    x = laps.loc[laps.session_key.eq(sid) & laps.driver_number.isin(result)].copy()
+    known = pd.to_datetime(x.available_at, utc=True, errors="coerce", format="mixed").dt.as_unit("us").astype("int64")
+    cross = x.start_us+(x.lap_duration_s*1e6).round()
+    # No consultar pace_ok, banderas finales, anuncios posteriores ni paradas reconstruidas.
+    visible = ((known>0) & (known<cut) & x.start_us.gt(0) & cross.lt(cut)
+               & x.lap_duration_s.gt(0) & x.lap_number.gt(1) & x.tyre_age_at_lap_start.ge(1)
+               & x.compound.isin(["HARD", "MEDIUM", "SOFT"])
+               & x.neutralized_at_start.eq(False) & x.rainfall.eq(False))
+    x = x.loc[visible].sort_values(["driver_number","lap_number"])
+    if x.empty:
+        return result
+    if x.duplicated(["driver_number","lap_number"]).any():
+        raise ValueError("Vuelta repetida antes del corte de tráfico")
+    typical = x.groupby("driver_number").lap_duration_s.transform("median")
+    x = x.loc[x.lap_duration_s.between(.90*typical, 1.10*typical)].groupby("driver_number").tail(6)
+    exposure = _v3_traffic_exposure(x).groupby(x.driver_number).agg(["count","mean"])
+    result.update({int(k):float(row["mean"]) for k,row in exposure.iterrows() if row["count"]>=3})
+    return result
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
+# CELL ********************
+
+"""Ajuste experimental de desgaste relativo. La unidad de evidencia es un GP por piloto y compuesto."""
+import numpy as np
+import pandas as pd
+
+
+_V3_WEAR_BASE = {"HARD": .022, "MEDIUM": .02725, "SOFT": .04525}
+
+
+def _v3_wear_profile(data, sid):
+    """Solo para un GP cerrado. Diferencia a seis vueltas respecto al pelotón en las mismas vueltas."""
+    sessions = data["sessions"]
+    race = sessions.loc[sessions.session_key.eq(sid)]
+    if len(race) != 1 or pd.isna(race.end_us.iloc[0]):
+        return None
+    laps = data["laps"]
+    g = laps.loc[laps.session_key.eq(sid)]
+    if "person_id" not in g or g.empty:
+        return None
+    ok = (g.pace_ok.eq(True) & g.rainfall.eq(False) & g.compound.isin(_V3_WEAR_BASE)
+          & g.tyre_age_at_lap_start.ge(2) & g.lap_duration_s.gt(0)
+          & g.person_id.notna() & g.stint_number.notna() & g.start_us.gt(0))
+    h = g.loc[ok, ["person_id","stint_number","compound","lap_number","tyre_age_at_lap_start",
+                   "lap_duration_s","available_at","start_us"]].copy()
+    h["known"] = _strat_us(h.available_at)
+    h = h.loc[h.known.gt(0)]
+    if h.empty:
+        return None
+    end = max(int(race.end_us.iloc[0]), int(h.known.max()),
+              int((h.start_us+(h.lap_duration_s*1e6).round()).max()))
+    q2 = float(np.clip(h.lap_duration_s.median()/95., .65, 1.35)**2)
+    keys = ["person_id","stint_number","compound","lap_number","tyre_age_at_lap_start"]
+    prev = h[keys+["lap_duration_s"]].copy()
+    prev["lap_number"] += 6
+    prev["tyre_age_at_lap_start"] += 6
+    pairs = h.merge(prev, on=keys, suffixes=("","_before"), validate="one_to_one")
+    # La referencia común cancela el cambio de combustible y el estado compartido de pista.
+    pairs["res"] = ((pairs.lap_duration_s-pairs.lap_duration_s_before)/(6*q2)
+                    - pairs.compound.map(_V3_WEAR_BASE))
+    field = pairs.groupby("lap_number")["res"]
+    pairs["residual"] = pairs.res - field.transform("median")
+    stable = pairs.loc[field.transform("count").ge(6)]
+    by = stable.groupby(["person_id","compound"]).residual.agg(["count","median"])
+    # Una tanda larga no pesa más que un fin de semana independiente.
+    samples = {k:float(np.clip(v["median"], -.04, .04)) for k,v in by.iterrows() if v["count"] >= 4}
+    return dict(sid=int(sid), end_us=end, samples=samples)
+
+
+def _v3_wear_visible(data, sid, ctx):
+    rows = data["laps"]
+    h = rows.loc[rows.session_key.eq(sid)]
+    known = _strat_us(h.available_at)
+    cut = ctx["cut"]
+    cross = h.start_us + (h.lap_duration_s*1e6).round()
+    return h.loc[(known>0)&(known<=cut)&h.start_us.lt(cut)&h.lap_duration_s.gt(0)
+                 & cross.le(cut)].sort_values(["driver_number","lap_number"])
+
+
+def _v3_wear_fit(profiles, data, sid, ctx):
+    """Cambios aditivos en s/vuelta de edad. Se aplican solo a la identidad estable del piloto."""
+    zero = {int(n):dict.fromkeys(_V3_WEAR_BASE, 0.) for n in ctx["field"]}
+    race = data["sessions"].loc[data["sessions"].session_key.eq(sid)]
+    if len(race) != 1 or pd.isna(race.start_us.iloc[0]):
+        return zero
+    start = min(int(race.start_us.iloc[0]),ctx["cut"])
+    prior = {p["sid"]:p["samples"] for p in profiles if p is not None
+             and p["sid"] != sid and 0 < p["end_us"] < start}
+    if len(prior)<3:
+        return zero
+    prefix = _v3_wear_visible(data,sid,ctx)
+    if "person_id" not in prefix:
+        return zero
+    for n, grp in prefix.groupby("driver_number"):
+        if n not in zero or grp.person_id.nunique() != 1:
+            continue
+        person = grp.person_id.dropna().iloc[0]
+        state = ctx["field"][n]
+        q2 = state.get("fuel", -.055)/(-.055)
+        for c in _V3_WEAR_BASE:
+            samples = [s[person,c] for s in prior.values() if (person,c) in s]
+            if len(samples)<3:
+                continue
+            # Mediana, contracción a la referencia de v2 y tope normalizado de 6 ms.
+            shrink = len(samples)/(len(samples)+12.)
+            zero[int(n)][c] = float(np.clip(np.median(samples)*shrink, -.006, .006)*q2)
+    return zero
+
+
+def _v3_wear_apply(data, sid, ctx, adjustments):
+    """Copia el escenario y recalcula el nivel de ritmo con la misma ventana que v2."""
+    field = {n:dict(state) for n,state in ctx["field"].items()}
+    if not any(any(changes.values()) for changes in adjustments.values()):
+        return dict(ctx, field=field)
+    cut = ctx["cut"]
+    decision = ctx.get("decision",18)
+    p = data["pits"]
+    stops = {}
+    if not p.empty:
+        p = p.loc[p.session_key.eq(sid)]
+        known = _strat_us(p.available_at)
+        p = p.loc[(known>0)&(known<=cut)&p.event_us.le(cut)]
+        stops = p.groupby("driver_number").lap_number.apply(set).to_dict()
+    for n,h in _v3_wear_visible(data,sid,ctx).groupby("driver_number"):
+        if n not in field or not any(adjustments.get(n,{}).values()):
+            continue
+        state = field[n]
+        pit = set(stops.get(n,()))
+        change = h.stint_number.diff().fillna(0).ne(0) & h.lap_number.diff().eq(1)
+        pit.update(int(lap)-1 for lap in h.loc[change,"lap_number"])
+        run = h.loc[h.lap_number.gt(1)&~h.lap_number.isin(pit)&~(h.lap_number-1).isin(pit)
+                    & h.neutralized_at_start.eq(False)&h.rainfall.eq(False)]
+        if decision>18:
+            center = run.lap_duration_s.median()
+            run = run.loc[run.lap_duration_s.between(.9*center, 1.1*center)]
+        recent = run.dropna(subset=["tyre_age_at_lap_start"]).tail(6)
+        if len(recent)<3:
+            continue
+        tyres = {c:(offset,slope+adjustments[n].get(c,0.)) for c,(offset,slope) in state["tyres"].items()}
+        def base(effects):
+            return np.median([r.lap_duration_s-state["fuel"]*(r.lap_number-decision)
+                              -effects[r.compound][0]-effects[r.compound][1]*r.tyre_age_at_lap_start
+                              for r in recent.itertuples()])
+        state["pace"] += float(base(tyres)-base(state["tyres"]))
+        state["tyres"] = tyres
+    return dict(ctx, field=field)
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "synapse_pyspark"
+# META }
+
+# CELL ********************
+
+"""Comparación cronológica de estrategia. Las etiquetas se mantienen separadas del motor."""
+import numpy as np
+import pandas as pd
+
+
+def _v3_prior(archive,session):
+    limit=min(int(session.start_us),_CAL_FREEZE)
+    return [p for p in archive if p["end"]<limit and p["sid"]!=session.session_key]
+
+def _v3_archive(data,session,rows,events,control):
+    sid=int(session.session_key)
+    end=max(int(session.end_us),int((rows.start_us+1e6*rows.lap_duration_s).max()),
+            int(control.event_us.max()),int(_strat_us(rows.available_at).max()),
+            int(_strat_us(control.available_at).max()))
+    return dict(sid=sid,end=end,profile=_v3_profile(rows,events),v2=_cal_profile(rows,control),
+                wear=_v3_wear_profile(data,sid),traffic=_v3_traffic_profile(data,sid))
+
+def _v3_contexts(data,session,prior,benchmark,lap=18):
+    sid=int(session.session_key)
+    event=_STRAT_EVENTS.get(sid,(int(session.season),int(session.race_id),48,22.))
+    control=data["control"].loc[data["control"].session_key.eq(sid)]
+    base,reason=_cal_prepare(data["laps"],data["pits"],control,sid,event,[],benchmark,decision=lap)
+    if base is None:return None,reason
+    known=_cal_known(control,base["cut"])
+    profiles=[p["profile"] for p in prior if p["profile"] is not None]
+    risk,info=_v3_draw(base,profiles,known)
+    exposure=_v3_traffic_current(data,sid,base)
+    fit=_v3_traffic_fit([p["traffic"] for p in prior])
+    wear=_v3_wear_fit([p["wear"] for p in prior],data,sid,base)
+    first=dict(base,risk=risk,version="strategy-3",window=sid not in _STRAT_EVENTS,flow=bool(profiles),
+               traffic_cost=0.,exposure=exposure)
+    second=dict(first,traffic_cost=fit["cost_s"])
+    full=_v3_wear_apply(data,sid,second,wear)
+    info.update(cutoff_us=base["cut"],history_gp=len(prior),dry_gp=len(profiles),
+                prior_sessions=",".join(str(p["sid"]) for p in prior),traffic_cost_s=fit["cost_s"],
+                traffic_gp=fit["n_gp"],traffic_n=fit["n"],exposure=exposure[63],
+                wear_hard=wear[63]["HARD"],wear_medium=wear[63]["MEDIUM"],wear_soft=wear[63]["SOFT"])
+    return dict(incidents=first,traffic=second,v3=full),info
+
+def _v3_episode_scores(meta,prior,events,dry):
+    samples=[e for p in prior if p["profile"] for e in p["profile"]["events"] if e["ending"]!="finish"]
+    out=[]
+    for i,ev in enumerate(events):
+        durations=[e["seconds"] for e in samples if e["regime"]==ev["regime"]]
+        row=dict(**meta,**ev,segment_no=i+1,dry_gp=bool(dry))
+        for elapsed in (0,60):
+            if ev["seconds"]<=elapsed:continue
+            n,lo,med,hi=_v3_duration(durations,elapsed)
+            label=ev["ending"]!="finish"
+            out.append(dict(**row,elapsed_s=elapsed,available_us=ev["onset_us"]+elapsed*1000000,
+                    n_prior=n,p05_left_s=lo,median_left_s=med,p95_left_s=hi,
+                    actual_left_s=ev["seconds"]-elapsed if label else None,
+                    error_s=med-(ev["seconds"]-elapsed) if n and label else None))
+    return out
+
+def strategy_v3_analysis(data,benchmark,baseline):
+    """La tabla v2 se lee como control histórico. Las señales de los casos siguientes se aíslan por fecha."""
+    cases,archive,updates,episodes=[],[],[],[]
+    plans=None
+    for race in data["sessions"].sort_values(["start_us","session_key"]).itertuples():
+        sid=int(race.session_key)
+        rows=data["laps"].loc[data["laps"].session_key.eq(sid)]
+        control=data["control"].loc[data["control"].session_key.eq(sid)]
+        prior=_v3_prior(archive,race)
+        meta=dict(session_key=sid,season=int(race.season),race_id=int(race.race_id),gp_slug=str(rows.gp_slug.iloc[0]))
+        design="finish" if sid in _STRAT_EVENTS else "v48"
+        params=dict(**meta,design=design,frozen=bool(race.start_us>=_CAL_FREEZE),cut_lap=18,
+                    end_lap=_STRAT_EVENTS[sid][2] if design=="finish" else 48)
+        contexts,info=_v3_contexts(data,race,prior,benchmark)
+        if contexts is None:
+            cases.append(dict(**params,status=info,engine="none",scope="none"))
+        else:
+            if sid==10006:plans=_strat_simulation(contexts["v3"])
+            for engine,ctx in contexts.items():
+                trial=_strat_validation(data,ctx)
+                if trial["evaluation_status"]!="conditional_actions":
+                    if engine!="incidents":raise ValueError("Cambió la muestra del duelo")
+                    cases.append(dict(**params,**info,status=trial["evaluation_status"],engine="none",scope="none"))
+                    break
+                for forecast in (True,False):
+                    cases.append(dict(**params,**info,engine=engine,status="scored",
+                                 scope="forecast" if forecast else "observed",**_cal_score(trial,forecast)))
+            if cases[-1]["status"]=="scored":
+                for cut in (30,40):
+                    new,features=_v3_contexts(data,race,prior,benchmark,lap=cut)
+                    state=dict(**meta,design=design,cut_lap=cut,end_lap=params["end_lap"])
+                    if new:
+                        current=new["v3"]
+                        state.update(_cal_update(rows,current))
+                        bank=[(p["sid"],p["v2"]) for p in prior if p["v2"] is not None]
+                        ref,why=_cal_prepare(rows,data["pits"],control,sid,current["event"],bank,benchmark,decision=cut)
+                        if ref is None or ref["cut"]!=current["cut"]:
+                            raise ValueError("Cambio en el reloj de la actualización")
+                        baseline_row=_cal_update(rows,ref)
+                        if state["status"]!=baseline_row["status"] or state.get("actual_s")!=baseline_row.get("actual_s"):
+                            raise ValueError("Cambio de meta")
+                        for key in ("estimate_s","median_s","error_s","interval_score_s","covered","p05_s","p95_s"):
+                            state["v2_"+key]=baseline_row.get(key)
+                    else:
+                        state["status"]=features
+                    updates.append(state)
+        # Todo lo que sigue es evaluación posterior o historia para carreras siguientes.
+        events=_v3_segments(control)
+        episodes.extend(_v3_episode_scores(meta,prior,events,not rows.rainfall.eq(True).any()))
+        if race.start_us<_CAL_FREEZE:
+            archive.append(_v3_archive(data,race,rows,events,control))
+    scores=pd.DataFrame(cases)
+    if plans is None or scores.duplicated(["session_key","engine","scope"]).any():
+        raise ValueError("Revisar el caso de referencia o las claves de estrategia")
+    for k in ("covered","gap_covered","position_covered"):scores[k]=scores[k].astype("boolean")
+    for k in ("cutoff_us","history_gp","dry_gp","traffic_gp","traffic_n"):scores[k]=scores[k].astype("Int64")
+    comp=baseline[baseline.engine.eq("v2") & baseline.status.eq("scored")]
+    scored=scores.loc[scores.status.eq("scored")]
+    for engine in ("incidents","traffic","v3"):
+        g=scored.loc[scored.engine.eq(engine)]
+        paired=g.merge(comp,on=["session_key","scope"],validate="one_to_one",suffixes=("_a","_b"))
+        if (len(g)!=len(comp) or len(g)!=len(paired) or
+            any(not paired[k+"_a"].eq(paired[k+"_b"]).all() for k in
+                ("cutoff_us","actual_s","plan","rival_plan","end_lap","design"))):
+            raise ValueError("El contraste de estrategia debe conservar planes, cortes y objetivos")
+    combined=pd.concat([comp,scored],ignore_index=True)
+    summary=_cal_aggregate(combined)
+    # Las nuevas sesiones no se mezclan con los grupos usados durante el desarrollo.
+    future=set(data["sessions"].loc[data["sessions"].start_us.ge(1797552000000000),"session_key"])
+    if future:
+        held=combined.loc[combined.session_key.isin(future)]
+        summary=_cal_aggregate(combined.loc[~combined.session_key.isin(future)])
+        if len(held):
+            extra=_cal_aggregate(held.assign(design="v48",frozen=False))
+            extra["cohort"]="prospective"
+            summary=pd.concat([summary,extra],ignore_index=True)
+    clocks=pd.DataFrame(updates)
+    if len(clocks):
+        clocks["cutoff_us"]=clocks.cutoff_us.astype("Int64")
+        clocks["covered"]=clocks.covered.astype("boolean")
+        clocks["v2_covered"]=clocks.v2_covered.astype("boolean")
+    return dict(StrategyEpisodes=pd.DataFrame(episodes),StrategyForecast=scores,
+                StrategyComparison=summary,StrategyForecastUpdates=clocks,StrategyForecastPlans=plans)
 
 # METADATA ********************
 
